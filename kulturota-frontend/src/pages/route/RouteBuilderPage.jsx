@@ -183,7 +183,7 @@ const RouteBuilderPage = () => {
 
       <div className="flex-grow relative z-0">
         <MapContainer center={center} zoom={11} className="w-full h-full" zoomControl={false}>
-          <TileLayer url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png" />
+          <TileLayer attribution='&copy; OpenStreetMap contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
           
           {safePlaces.map((place) => {
             const lat = place.koordinat?.enlem || place.koordinat?.lat || place.lat;

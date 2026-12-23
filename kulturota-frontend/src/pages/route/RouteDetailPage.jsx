@@ -113,7 +113,7 @@ const RouteDetailPage = () => {
         <MapContainer center={mapCenter} zoom={10} className="w-full h-full" zoomControl={false}>
           <TileLayer
             attribution='&copy; OpenStreetMap contributors'
-            url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           
           {stops.map((stop, index) => {

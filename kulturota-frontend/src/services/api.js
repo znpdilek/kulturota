@@ -6,17 +6,13 @@ const api = axios.create({
   timeout: 10000,
 });
 
-// İstek gönderilmeden önce bilet yapıştırıcı (Interceptor)
+// Her isteğe erişim token'ını ekler
 api.interceptors.request.use((config) => {
-  // Hafızadan bilet olabilecek tüm ihtimalleri deniyoruz
   const state = useAuthStore.getState();
   const token = state.token || state.accessToken; 
   
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
-    console.log("✈️ İstek gönderiliyor, bilet yapıştırıldı.");
-  } else {
-    console.warn("⚠️ Dikkat: Hafızada bilet (token) bulunamadı!");
   }
   return config;
 });
@@ -25,9 +21,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
-    // Sadece bilet geçersizse (401) giriş sayfasına at
+    // Token geçersizse (401) oturumu kapatıp giriş sayfasına yönlendir
     if (err.response?.status === 401) {
-      console.error("🚫 Bilet geçersiz (401). Giriş sayfasına yönlendiriliyorsunuz.");
       useAuthStore.getState().logout();
       window.location.href = '/giris';
     }

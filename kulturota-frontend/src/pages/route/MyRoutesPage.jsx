@@ -18,13 +18,6 @@ const MyRoutesPage = () => {
                  Array.isArray(response.data.items) ? response.data.items : [];
   }
 
-  // 🕵️‍♂️ AJANIMIZ BURADA: FastAPI listeleme için bize tam olarak hangi isimleri gönderiyor?
-  console.log("🕵️‍♂️ GELEN ROTA VERİSİ:", safeRoutes);
-  if (response?.data) {
-    safeRoutes = Array.isArray(response.data) ? response.data : 
-                 Array.isArray(response.data.items) ? response.data.items : [];
-  }
-
   return (
     <div className="min-h-[calc(100vh-5rem)] bg-stone-100 p-8">
       <div className="max-w-6xl mx-auto">

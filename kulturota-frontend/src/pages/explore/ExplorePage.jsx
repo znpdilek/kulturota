@@ -204,7 +204,7 @@ const ExplorePage = () => {
         >
           <TileLayer
             attribution='&copy; OpenStreetMap contributors'
-            url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
           {!isLoading &&
