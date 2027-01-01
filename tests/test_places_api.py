@@ -44,6 +44,21 @@ def test_search_ignores_turkish_case(client, place_tag, query):
     assert response.json()["meta"]["total"] == 2
 
 
+def test_search_finds_place_by_displayed_turkish_name(client, place_tag):
+    from app.db.session import SessionLocal
+    from app.models.place import Place
+
+    with SessionLocal() as db:
+        place = db.query(Place).filter_by(slug=f"test-{place_tag}-0").one()
+        place.isim = {"tr": "Pergamon", "en": "Pergamon"}
+        db.commit()
+        place_id = str(place.id)
+
+    found = client.get("/places", params={"q": "bergama", "limit": 2000}).json()["items"]
+    match = next(item for item in found if item["id"] == place_id)
+    assert match["isim"]["tr"] == "Bergama"
+
+
 def test_search_treats_percent_literally(client, place_tag):
     found = client.get("/places", params={"q": f"%{place_tag}"}).json()
     assert found["meta"]["total"] == 1

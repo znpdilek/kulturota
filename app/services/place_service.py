@@ -343,12 +343,17 @@ def list_places(
 
     needle = fold_search_text(q) if q else ""
     if needle:
+        # Ekranda Türkçesi gösterilen adlar ("Pergamon" → "Bergama") da bulunsun.
+        aliases = [
+            name for name, tr in _PROPER_NAME_MAP.items() if needle in fold_search_text(tr)
+        ]
         # autoescape: kullanıcının yazdığı % ve _ joker sayılmaz.
         filters.append(
             or_(
                 _folded(Place.isim["tr"].astext).contains(needle, autoescape=True),
                 _folded(Place.isim["en"].astext).contains(needle, autoescape=True),
                 Place.slug.contains(needle, autoescape=True),
+                func.lower(Place.isim["en"].astext).in_(aliases),
             )
         )
 
