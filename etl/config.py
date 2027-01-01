@@ -53,6 +53,33 @@ IZMIR_BBOX: BoundingBox = BoundingBox(
     north=39.0,
 )
 
+# ----------------------------------------------------------------------------
+# Çok şehirli genişleme — şehir slug'ı → bbox kaydı
+# ----------------------------------------------------------------------------
+# Türkiye'ye yayılırken her il buraya eklenir ve pipeline şöyle çalıştırılır:
+#   python -m etl.pipelines.run_izmir_pilot --city istanbul
+# DİKKAT: ETL bbox'ı kaba ön-filtredir; kullanıcıya gösterim sırasında asıl
+# il sınırı backend'deki CITY_BOUNDARIES poligonu ile uygulanır. Yeni şehir
+# eklerken o poligonu da app/core/config.py'ye eklemeyi unutmayın.
+CITY_BBOXES: dict[str, BoundingBox] = {
+    "izmir": IZMIR_BBOX,
+    # Genişleme şablonları (aktif etmeden önce backend poligonunu da ekleyin):
+    # "istanbul": BoundingBox(west=27.95, south=40.78, east=29.95, north=41.62),
+    # "ankara":   BoundingBox(west=30.80, south=38.65, east=33.90, north=40.75),
+    # "antalya":  BoundingBox(west=29.20, south=36.05, east=32.65, north=37.50),
+}
+
+
+def get_city_bbox(city: str) -> BoundingBox:
+    """Şehir slug'ından bbox döndür; bilinmeyen şehirde anlaşılır hata ver."""
+    try:
+        return CITY_BBOXES[city.strip().lower()]
+    except KeyError as exc:
+        raise KeyError(
+            f"'{city}' için bbox tanımlı değil. Mevcut: {sorted(CITY_BBOXES)}. "
+            "etl/config.py içindeki CITY_BBOXES'e ekleyin."
+        ) from exc
+
 
 # ----------------------------------------------------------------------------
 # Bronze Lake (PRD §8.3) — yerel filesystem partition'ları

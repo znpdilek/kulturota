@@ -15,7 +15,7 @@ Auth uçları kullanıcı kimliği henüz oluşmadığında IP bazlı çalışı
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 
 from app.api.deps import DbSession
 from app.api.rate_limit import rate_limit
@@ -30,9 +30,35 @@ from app.schemas.auth import (
     ResendVerificationRequest,
     TokenPair,
 )
-from app.services import auth_service
+from app.services import auth_service, email_service
 
 AUTH_LIMIT = settings.RATE_LIMIT_AUTH_PER_MIN
+
+
+def _dispatch_verification_email(
+    background_tasks: BackgroundTasks,
+    response: RegisterResponse,
+    *,
+    username: str | None = None,
+) -> RegisterResponse:
+    """SMTP aktifse doğrulama mailini arka planda gönder.
+
+    Üretimde (DEBUG=False) token API yanıtından çıkarılır — PRD §17.3:
+    "Üretimde verification_token istemciye gönderilmez." SMTP yapılandırılmamışsa
+    geliştirme kolaylığı için token yanıt içinde kalır (demo modu).
+    """
+    if settings.EMAIL_ENABLED and response.verification_token:
+        background_tasks.add_task(
+            email_service.send_verification_email,
+            to_email=response.email,
+            verification_url=response.verification_url,
+            username=username,
+            expires_at=response.expires_at,
+        )
+        if not settings.DEBUG:
+            response.verification_token = ""
+            response.verification_url = ""
+    return response
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -54,9 +80,12 @@ def register(
     payload: RegisterRequest,
     db: DbSession,
     request: Request,
+    background_tasks: BackgroundTasks,
 ) -> RegisterResponse:
-    _, response = auth_service.register_user(db, payload, request=request)
-    return response
+    user, response = auth_service.register_user(db, payload, request=request)
+    return _dispatch_verification_email(
+        background_tasks, response, username=user.username
+    )
 
 
 @router.post(
@@ -93,8 +122,10 @@ def verify_email(
 def resend_verification(
     payload: ResendVerificationRequest,
     db: DbSession,
+    background_tasks: BackgroundTasks,
 ) -> RegisterResponse:
-    return auth_service.resend_verification(db, payload.email)
+    response = auth_service.resend_verification(db, payload.email)
+    return _dispatch_verification_email(background_tasks, response)
 
 
 @router.post(

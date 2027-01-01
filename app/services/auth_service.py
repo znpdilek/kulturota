@@ -105,9 +105,16 @@ def _mint_token_pair(
 
 # --- Public API ------------------------------------------------------------
 def _build_verification_url(token: str) -> str:
-    """Doğrulama bağlantısını ilk CORS origini üzerinden kur (dev için)."""
-    base = (settings.CORS_ORIGINS[0] if settings.CORS_ORIGINS else "http://localhost:5173").rstrip("/")
-    return f"{base}/dogrula?token={token}"
+    """Doğrulama bağlantısını frontend adresi üzerinden kur.
+
+    Üretimde ``FRONTEND_BASE_URL`` env değişkeni ayarlanmalıdır
+    (ör. ``https://kulturota-brown.vercel.app``); boşsa ilk CORS origini
+    kullanılır (dev: Vite 5173).
+    """
+    base = settings.FRONTEND_BASE_URL or (
+        settings.CORS_ORIGINS[0] if settings.CORS_ORIGINS else "http://localhost:5173"
+    )
+    return f"{base.rstrip('/')}/dogrula?token={token}"
 
 
 def register_user(

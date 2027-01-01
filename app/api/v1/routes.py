@@ -34,7 +34,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, OptionalUser
 from app.api.rate_limit import rate_limit
 from app.core.config import settings
 from app.schemas.route import (
@@ -102,6 +102,26 @@ def list_my_routes(
 
 
 @router.get(
+    "/public",
+    response_model=RouteListResponse,
+    summary="Halka açık rotaları keşfet",
+    description=(
+        "``is_public=true`` olan tüm rotalar — giriş GEREKTİRMEZ. "
+        "En yeni güncellenen üstte; ileride beğeni bazlı trending eklenecek."
+    ),
+    dependencies=[
+        Depends(rate_limit("routes.public", limit=settings.RATE_LIMIT_PUBLIC_PER_MIN))
+    ],
+)
+def list_public_routes(
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=_LIMIT_MAX)] = _LIMIT_DEFAULT,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RouteListResponse:
+    return route_service.list_public_routes(db, limit=limit, offset=offset)
+
+
+@router.get(
     "/{route_id}",
     response_model=RouteDetail,
     summary="Rota detayı + sıralı stop listesi",
@@ -115,10 +135,13 @@ def list_my_routes(
 )
 def get_route(
     route_id: uuid.UUID,
-    user: CurrentUser,
+    user: OptionalUser,
     db: DbSession,
 ) -> RouteDetail:
-    return route_service.get_route_detail(db, route_id, viewer_id=user.id)
+    # Anonim ziyaretçi yalnızca is_public rotaları görebilir (servis kuralı)
+    return route_service.get_route_detail(
+        db, route_id, viewer_id=user.id if user else None
+    )
 
 
 @router.put(
@@ -176,10 +199,12 @@ def delete_route(
 )
 def list_stops(
     route_id: uuid.UUID,
-    user: CurrentUser,
+    user: OptionalUser,
     db: DbSession,
 ) -> RouteStopListResponse:
-    return route_service.list_stops(db, route_id, viewer_id=user.id)
+    return route_service.list_stops(
+        db, route_id, viewer_id=user.id if user else None
+    )
 
 
 @router.post(

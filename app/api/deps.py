@@ -94,6 +94,28 @@ def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
+def get_current_user_optional(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    db: DbSession,
+) -> User | None:
+    """Token varsa kullanıcıyı döndürür, yoksa/geçersizse ``None``.
+
+    Halka açık içeriğin (public rotalar gibi) girişsiz görüntülenebilmesi
+    için kullanılır; süresi geçmiş token ile gelen ziyaretçi de anonim
+    sayılır (sayfa kırılmaz).
+    """
+    if credentials is None:
+        return None
+    try:
+        return get_current_user(request, credentials, db)
+    except ProblemDetailsError:
+        return None
+
+
+OptionalUser = Annotated[User | None, Depends(get_current_user_optional)]
+
+
 def require_admin(user: CurrentUser) -> User:
     """Sadece ``UserRole.ADMIN`` rolüne izin verir."""
     if user.role != UserRole.ADMIN:

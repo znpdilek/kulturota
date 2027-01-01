@@ -218,9 +218,30 @@ def _normalize_categories(categories: Iterable[str] | None) -> list[str]:
 
 
 # --- Public API ------------------------------------------------------------
+def _city_boundary_geom(city: str | None = None) -> object:
+    """Şehir sınır poligonu → PostGIS geometry (SRID 4326).
+
+    Çok şehirli genişleme: ``settings.CITY_BOUNDARIES`` sözlüğünden okur;
+    bilinmeyen şehir slug'ı 400 döner (bkz. PRD D1 — pilot İzmir).
+    """
+    slug = (city or settings.DEFAULT_CITY).strip().lower()
+    wkt = settings.CITY_BOUNDARIES.get(slug)
+    if wkt is None:
+        raise ProblemDetailsError(
+            status=400,
+            title="Bad Request",
+            detail=(
+                f"'{slug}' şehri henüz desteklenmiyor. "
+                f"Mevcut şehirler: {', '.join(sorted(settings.CITY_BOUNDARIES))}."
+            ),
+            code="places.unknown_city",
+        )
+    return func.ST_GeomFromText(wkt, 4326)
+
+
+# Geriye dönük uyumluluk
 def _izmir_boundary_geom() -> object:
-    """İzmir simplified polygon → PostGIS geometry (SRID 4326)."""
-    return func.ST_GeomFromText(settings.IZMIR_BOUNDARY_WKT, 4326)
+    return _city_boundary_geom("izmir")
 
 
 def _dedupe_summaries(items: list[PlaceSummary]) -> list[PlaceSummary]:
@@ -265,6 +286,7 @@ def list_places(
     limit: int,
     offset: int,
     enforce_izmir: bool = True,
+    city: str | None = None,
 ) -> PlaceListResponse:
     """Filtreli mekan listesi (PRD §12.2 — ``GET /v1/places``).
 
@@ -292,9 +314,9 @@ def list_places(
         envelope = ST_MakeEnvelope(min_lon, min_lat, max_lon, max_lat, 4326)
         filters.append(ST_Intersects(place_geom, envelope))
 
-    # PRD §8.4 + D1 — pilot şehir İzmir; tüm sorgular il sınırı içinde kalır.
+    # PRD §8.4 + D1 — tüm sorgular seçili şehrin il sınırı içinde kalır.
     if enforce_izmir:
-        filters.append(func.ST_Within(place_geom, _izmir_boundary_geom()))
+        filters.append(func.ST_Within(place_geom, _city_boundary_geom(city)))
 
     normalized_categories = _normalize_categories(categories)
     if normalized_categories:
@@ -392,8 +414,8 @@ def nearby_places(
     filters: list = [
         Place.is_published.is_(True),
         ST_DWithin(Place.koordinat, origin, radius_m),
-        # PRD §8.4 + D1 — İzmir il sınırı dışı kalan koordinatlar sızmasın.
-        func.ST_Within(place_geom, _izmir_boundary_geom()),
+        # PRD §8.4 + D1 — il sınırı dışı kalan koordinatlar sızmasın.
+        func.ST_Within(place_geom, _city_boundary_geom()),
     ]
     normalized_categories = _normalize_categories(categories)
     if normalized_categories:

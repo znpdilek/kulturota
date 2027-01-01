@@ -89,6 +89,25 @@ async def upload_photo(
         await file.close()
 
 
+@router.delete(
+    "/{photo_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Kendi fotoğrafımı sil",
+    description=(
+        "Auth zorunludur. Yalnızca fotoğrafın **sahibi** silebilir; başkasının "
+        "fotoğrafını silmeye çalışmak 404 döner (PRD §17). S3 objesi de "
+        "best-effort temizlenir."
+    ),
+    dependencies=[Depends(rate_limit("photos.delete", limit=settings.RATE_LIMIT_AUTH_PER_MIN))],
+)
+def delete_photo(
+    photo_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+):
+    media_service.delete_photo(db, user=user, photo_id=photo_id)
+
+
 @places_photos_router.get(
     "/{place_id}/photos",
     response_model=PhotoListResponse,

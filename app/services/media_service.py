@@ -202,6 +202,41 @@ def list_photos(
     )
 
 
+def delete_photo(
+    db: Session,
+    *,
+    user: User,
+    photo_id: uuid.UUID,
+    storage: StorageService | None = None,
+) -> None:
+    """Kullanıcının KENDİ fotoğrafını siler (DB satırı + S3 objesi).
+
+    Sahip olmayan biri silmeye çalışırsa 404 döner (PRD §17 — başka
+    kullanıcının içeriğinin varlığı sızdırılmaz). S3 silmesi best-effort:
+    obje silinemese bile DB kaydı kaldırılır (orphan obje zararsızdır).
+    """
+    photo = db.get(Photo, photo_id)
+    if photo is None or photo.user_id != user.id:
+        raise ProblemDetailsError(
+            status=404,
+            title="Not Found",
+            detail="Fotoğraf bulunamadı veya size ait değil.",
+            code="media.photo_not_found",
+        )
+
+    storage = storage or get_storage_service()
+    try:
+        # URL'den object key'i türet: .../<bucket>/<key>
+        key = photo.url.split(f"/{storage.bucket}/", 1)[1].split("?", 1)[0]
+        storage.delete_object(key)
+    except Exception:  # noqa: BLE001
+        logger.warning("S3 objesi silinemedi (DB kaydı yine silinecek): %s", photo.url)
+
+    db.delete(photo)
+    db.commit()
+    logger.info("Fotoğraf silindi: id=%s user=%s", photo_id, user.id)
+
+
 # --- Internal validations --------------------------------------------------
 def _get_published_place(db: Session, place_id: uuid.UUID) -> Place:
     """Mekanın varlığını ve yayın bayrağını doğrular (PRD 11.1 soft-delete)."""

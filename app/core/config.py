@@ -44,24 +44,48 @@ class Settings(BaseSettings):
     REDIS_PASSWORD: str | None = None
 
     # --- Pilot Bbox (PRD D1: İzmir) -----------------------------------------
-    # Sıkı bbox: yalnızca İzmir ili koordinatlarını kapsar (kuzeyde Akhisar
-    # gibi Manisa şehirlerini hariç tutmak için ince ayar yapılmıştır).
+    # Geniş ön-filtre: il sınırı poligonunun dış zarfı. Asıl karar
+    # IZMIR_BOUNDARY_WKT poligonu ile verilir (ST_Within).
     PILOT_BBOX_MIN_LON: float = 26.10
-    PILOT_BBOX_MIN_LAT: float = 37.78
-    PILOT_BBOX_MAX_LON: float = 28.42
-    PILOT_BBOX_MAX_LAT: float = 39.18
+    PILOT_BBOX_MIN_LAT: float = 37.80
+    PILOT_BBOX_MAX_LON: float = 28.50
+    PILOT_BBOX_MAX_LAT: float = 39.40
 
-    # PRD §8.4 + D1 — İzmir il sınırlarına yaklaşık olan basitleştirilmiş
-    # poligon (WGS84). Manisa il sınırına yapışan kuzey-doğu çıkıntılarını
-    # (Akhisar/Soma vb.) açıkça dışarıda bırakır. ``ST_Within`` ile API
-    # seviyesinde uygulanır (bkz. ``app.services.place_service``).
+    # PRD §8.4 + D1 — İzmir il sınırına yaklaşık basitleştirilmiş poligon
+    # (WGS84, lon lat sırası). Önceki sürüm doğuda Manisa (Sardes/Salihli,
+    # Turgutlu) ve güneyde Aydın (Kuşadası, Germencik, Nazilli) topraklarını
+    # da kapsıyordu; bu sürüm komşu il merkez/ilçelerini açıkça DIŞARIDA,
+    # İzmir ilçelerini (Bergama, Kınık, Kemalpaşa, Ödemiş, Kiraz, Beydağ,
+    # Tire, Selçuk, Çeşme, Karaburun, Foça, Dikili...) İÇERİDE bırakacak
+    # şekilde ayarlandı. ``ST_Within`` ile API seviyesinde uygulanır
+    # (bkz. ``app.services.place_service``). Testler:
+    # ``tests/test_izmir_boundary.py``.
     IZMIR_BOUNDARY_WKT: str = (
         "POLYGON(("
-        "26.93 39.18, 27.55 39.10, 27.55 38.55, 28.30 38.50, 28.40 38.10, "
-        "28.10 37.85, 27.55 37.80, 27.20 37.95, 26.85 38.20, 26.30 38.30, "
-        "26.18 38.45, 26.50 38.70, 26.80 38.95, 26.93 39.18"
+        "26.85 39.10, 27.10 39.32, 27.45 39.22, 27.50 38.95, "
+        "27.30 38.75, 27.28 38.52, 27.58 38.47, 27.72 38.35, "
+        "27.90 38.40, 28.10 38.38, 28.35 38.30, 28.45 38.18, "
+        "28.30 38.00, 28.00 37.98, 27.60 37.98, 27.40 37.87, "
+        "27.20 37.92, 26.80 38.12, 26.55 38.18, 26.20 38.25, "
+        "26.15 38.45, 26.35 38.55, 26.40 38.75, 26.60 38.95, "
+        "26.70 39.05, 26.85 39.10"
         "))"
     )
+
+    # --- Çok şehirli genişleme altyapısı --------------------------------------
+    # Türkiye geneline yayılırken her il için buraya bir sınır poligonu
+    # eklenir; API ``?city=<slug>`` parametresiyle filtreler. Yeni il eklemek:
+    #   1) Buraya WKT sınırını ekle, 2) ETL'i o ilin bbox'ıyla çalıştır.
+    DEFAULT_CITY: str = "izmir"
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def CITY_BOUNDARIES(self) -> dict[str, str]:
+        """Şehir slug'ı → il sınırı WKT poligonu."""
+        return {
+            "izmir": self.IZMIR_BOUNDARY_WKT,
+            # "istanbul": ISTANBUL_BOUNDARY_WKT,  ← genişleme şablonu
+        }
 
     # --- KVKK (PRD D3) -------------------------------------------------------
     MIN_REGISTRATION_AGE_YEARS: int = 18
@@ -79,6 +103,28 @@ class Settings(BaseSettings):
     # Public: 60 req/dk, Auth: 300 req/dk — Redis token bucket.
     RATE_LIMIT_PUBLIC_PER_MIN: int = 60
     RATE_LIMIT_AUTH_PER_MIN: int = 300
+
+    # --- E-posta / SMTP (doğrulama mailleri) -----------------------------------
+    # SMTP_HOST + SMTP_USER + SMTP_PASSWORD tanımlıysa gerçek e-posta gönderilir.
+    # Gmail için: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587, SMTP_USER=adres,
+    # SMTP_PASSWORD=Google "Uygulama Şifresi" (normal şifre DEĞİL).
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = 587
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM: str | None = None  # boşsa SMTP_USER kullanılır
+    SMTP_FROM_NAME: str = "KültürRota"
+    SMTP_STARTTLS: bool = True
+
+    # Doğrulama linkinin işaret edeceği frontend adresi
+    # (ör. https://kulturota-brown.vercel.app). Boşsa CORS_ORIGINS[0] kullanılır.
+    FRONTEND_BASE_URL: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def EMAIL_ENABLED(self) -> bool:
+        """SMTP yapılandırması eksiksizse gerçek e-posta gönderimi aktif."""
+        return bool(self.SMTP_HOST and self.SMTP_USER and self.SMTP_PASSWORD)
 
     # --- CORS ---------------------------------------------------------------
     # Geliştirme: Vite dev server (5173) + lokal preview (4173).
@@ -263,9 +309,19 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def REDIS_URL(self) -> str:
-        """Redis bağlantı stringi."""
-        auth = f":{self.REDIS_PASSWORD}@" if self.REDIS_PASSWORD else ""
-        return f"rediss://{auth}{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
+        """Redis bağlantı stringi.
+
+        Şifre tanımlıysa (Upstash gibi yönetilen servisler) TLS'li ``rediss://``,
+        değilse (lokal docker Redis) düz ``redis://`` kullanılır. Lokal Redis
+        TLS konuşmadığı için ``rediss://`` her istekte 5 sn'lik timeout'a ve
+        "fail-open" uyarısına yol açıyordu.
+        """
+        if self.REDIS_PASSWORD:
+            return (
+                f"rediss://:{self.REDIS_PASSWORD}@"
+                f"{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
+            )
+        return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB}"
 
 
 @lru_cache

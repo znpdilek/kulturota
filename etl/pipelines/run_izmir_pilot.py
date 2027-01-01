@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Iterable
 
-from etl.config import IZMIR_BBOX
+from etl.config import CITY_BBOXES, IZMIR_BBOX, BoundingBox, get_city_bbox
 from etl.dedup.deduper import DedupResult, dedup_records
 from etl.extract import bizizmir as ex_bizizmir
 from etl.extract import overpass as ex_overpass
@@ -127,23 +127,34 @@ def _run_extract_and_normalize(
     sources: Iterable[str],
     *,
     persist_bronze: bool,
+    city: str = "izmir",
+    bbox: BoundingBox = IZMIR_BBOX,
 ) -> tuple[list[RawPlace], list[SourceStats], list[BronzeArtifact]]:
     silver: list[RawPlace] = []
     stats: list[SourceStats] = []
     artifacts: list[BronzeArtifact] = []
 
     for src in sources:
+        # bizizmir İzmir Büyükşehir açık verisidir; diğer şehirlerde atlanır.
+        if src == "bizizmir" and city != "izmir":
+            logger.info("bizizmir kaynağı %s için geçerli değil, atlanıyor.", city)
+            continue
+
         s = SourceStats(name=src)
         stats.append(s)
         try:
             if src == "overpass":
-                payload, artifact = ex_overpass.fetch(persist_bronze=persist_bronze)
+                payload, artifact = ex_overpass.fetch(
+                    bbox=bbox, persist_bronze=persist_bronze
+                )
                 extract_count = len(payload.get("elements") or [])
-                rows = normalize_overpass(payload)
+                rows = normalize_overpass(payload, bbox=bbox)
             elif src == "wikidata":
-                payload, artifact = ex_wikidata.fetch(persist_bronze=persist_bronze)
+                payload, artifact = ex_wikidata.fetch(
+                    bbox=bbox, persist_bronze=persist_bronze
+                )
                 extract_count = len(payload.get("results", {}).get("bindings") or [])
-                rows = normalize_wikidata(payload)
+                rows = normalize_wikidata(payload, bbox=bbox)
             elif src == "bizizmir":
                 payload, artifact = ex_bizizmir.fetch(persist_bronze=persist_bronze)
                 extract_count = sum(
@@ -180,6 +191,8 @@ def _run_load(
     *,
     artifacts: list[BronzeArtifact],
     sources: list[str],
+    city: str = "izmir",
+    bbox: BoundingBox = IZMIR_BBOX,
 ) -> tuple[int, int]:
     """
     DB'ye yazımı yap; içe import edilen DB bağımlılıkları yalnızca burada
@@ -191,10 +204,10 @@ def _run_load(
     from etl.load.queue_writer import write_queue_entries
 
     run_idem = idempotency_key(
-        "izmir_pilot",
+        f"{city}_pilot",
         {
             "sources": sources,
-            "bbox": IZMIR_BBOX.as_dict(),
+            "bbox": bbox.as_dict(),
             "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         },
     )
@@ -204,11 +217,12 @@ def _run_load(
     with SessionLocal() as db:
         run = open_etl_run(
             db,
-            dag_id="izmir_pilot",
+            dag_id=f"{city}_pilot",
             source=",".join(sources),
             idempotency_key=run_idem,
             metadata={
-                "bbox": IZMIR_BBOX.as_dict(),
+                "city": city,
+                "bbox": bbox.as_dict(),
                 "bronze_artifacts": [str(a.path) for a in artifacts],
             },
         )
@@ -256,15 +270,18 @@ def run_pipeline(
     only: list[str] | None = None,
     skip_load: bool = False,
     persist_bronze: bool = True,
+    city: str = "izmir",
 ) -> PipelineReport:
     """
-    Uçtan uca İzmir pilot pipeline'ını çalıştır.
+    Uçtan uca şehir ETL pipeline'ını çalıştır (varsayılan: İzmir pilotu).
     """
     report = PipelineReport()
     selected = only or list(ALL_SOURCES)
+    bbox = get_city_bbox(city)
 
     logger.info(
-        "Pipeline başlıyor: sources=%s, skip_load=%s, persist_bronze=%s",
+        "Pipeline başlıyor: city=%s, sources=%s, skip_load=%s, persist_bronze=%s",
+        city,
         selected,
         skip_load,
         persist_bronze,
@@ -273,16 +290,16 @@ def run_pipeline(
     try:
         # 1-2-3. Extract + Normalize
         silver, stats, artifacts = _run_extract_and_normalize(
-            selected, persist_bronze=persist_bronze
+            selected, persist_bronze=persist_bronze, city=city, bbox=bbox
         )
         report.sources = stats
 
         # 4. Geofence (PRD §8.4) — normalizer'lar zaten uygulamış olmalı, fakat
-        # ekstra güvence için son bir kez İzmir bbox süzgeci geçer.
+        # ekstra güvence için son bir kez şehir bbox süzgeci geçer.
         pre_count = len(silver)
         silver = [
             r for r in silver
-            if r.lat is not None and r.lng is not None and IZMIR_BBOX.contains(r.lat, r.lng)
+            if r.lat is not None and r.lng is not None and bbox.contains(r.lat, r.lng)
         ]
         report.geofence_dropped = pre_count - len(silver)
         report.silver_total = len(silver)
@@ -306,6 +323,8 @@ def run_pipeline(
                     dedup_result,
                     artifacts=artifacts,
                     sources=selected,
+                    city=city,
+                    bbox=bbox,
                 )
                 report.places_written = places_written
                 report.queue_written = queue_written
@@ -343,6 +362,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Bronze snapshot'larını diske yazma (hızlı dry-run).",
     )
     parser.add_argument(
+        "--city",
+        default="izmir",
+        choices=sorted(CITY_BBOXES),
+        help=(
+            "Hangi şehrin verisi çekilecek (etl/config.py CITY_BBOXES kaydı). "
+            "Varsayılan: izmir."
+        ),
+    )
+    parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -360,6 +388,7 @@ def main(argv: list[str] | None = None) -> int:
         only=args.only,
         skip_load=args.skip_load,
         persist_bronze=not args.no_bronze,
+        city=args.city,
     )
 
     print(report.summary())

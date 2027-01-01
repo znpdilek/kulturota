@@ -109,6 +109,16 @@ def list_places(
         Query(min_length=1, max_length=120, description="İsim/slug ILIKE araması."),
     ] = None,
     unesco: Annotated[bool | None, Query(description="Sadece UNESCO mirası.")] = None,
+    city: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Şehir filtresi (slug). Varsayılan: izmir. Türkiye geneline "
+                "açılırken yeni şehirler CITY_BOUNDARIES'e eklenecek."
+            ),
+            examples=["izmir"],
+        ),
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=_LIMIT_MAX)] = _LIMIT_DEFAULT,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PlaceListResponse:
@@ -118,6 +128,7 @@ def list_places(
         categories=category,
         q=q,
         unesco=unesco,
+        city=city,
         limit=limit,
         offset=offset,
     )

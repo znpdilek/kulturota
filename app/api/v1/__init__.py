@@ -7,6 +7,7 @@ Tüm v1 router'larını tek bir :class:`fastapi.APIRouter` altında toplar.
 from fastapi import APIRouter
 
 from app.api.v1 import auth as auth_router
+from app.api.v1 import favorites as favorites_router
 from app.api.v1 import photos as photos_router
 from app.api.v1 import places as places_router
 from app.api.v1 import reviews as reviews_router
@@ -32,5 +33,7 @@ api_router.include_router(routes_router.router)
 # altyapısı kapsam dışıdır (kullanıcı talebi).
 api_router.include_router(reviews_router.router)
 api_router.include_router(route_likes_router.router)
+# Favoriler — /v1/favorites (mekan favorileme).
+api_router.include_router(favorites_router.router)
 
 __all__ = ["api_router"]

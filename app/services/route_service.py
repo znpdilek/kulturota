@@ -255,6 +255,50 @@ def list_my_routes(
     )
 
 
+def list_public_routes(
+    db: Session,
+    *,
+    limit: int,
+    offset: int,
+) -> RouteListResponse:
+    """``GET /v1/routes/public`` — halka açık rota keşfi (giriş gerekmez).
+
+    Sıralama: en yeni güncellenen üstte. İleride beğeni sayısına göre
+    "trending" sıralaması eklenebilir (route_likes join).
+    """
+    where = Route.is_public.is_(True)
+
+    total = (
+        db.scalar(select(func.count()).select_from(Route).where(where)) or 0
+    )
+
+    stmt = (
+        select(
+            Route,
+            func.count(RouteStop.id).label("stop_count"),
+        )
+        .outerjoin(RouteStop, RouteStop.route_id == Route.id)
+        .where(where)
+        .group_by(Route.id)
+        .order_by(Route.updated_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    items = [
+        _route_summary(route, stop_count=int(stop_count or 0))
+        for route, stop_count in db.execute(stmt).all()
+    ]
+
+    return RouteListResponse(
+        items=items,
+        total=int(total),
+        limit=limit,
+        offset=offset,
+        has_more=(offset + len(items)) < int(total),
+    )
+
+
 def get_route_detail(
     db: Session,
     route_id: uuid.UUID,
