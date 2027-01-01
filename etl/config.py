@@ -63,6 +63,10 @@ IZMIR_BBOX: BoundingBox = BoundingBox(
 # eklerken o poligonu da app/core/config.py'ye eklemeyi unutmayın.
 CITY_BBOXES: dict[str, BoundingBox] = {
     "izmir": IZMIR_BBOX,
+    # D1 kutusu (38.0-39.0) il sınırının tamamını örtmez: Selçuk/Efes güneyde,
+    # Bergama kuzeyde kalır. D1 sabiti değişmeden bu iki şerit ayrıca çekilir.
+    "izmir-guney": BoundingBox(west=27.0, south=37.85, east=28.3, north=38.0),
+    "izmir-kuzey": BoundingBox(west=26.6, south=39.0, east=27.6, north=39.4),
     # Genişleme şablonları (aktif etmeden önce backend poligonunu da ekleyin):
     # "istanbul": BoundingBox(west=27.95, south=40.78, east=29.95, north=41.62),
     # "ankara":   BoundingBox(west=30.80, south=38.65, east=33.90, north=40.75),

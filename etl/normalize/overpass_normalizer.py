@@ -156,6 +156,19 @@ def _parse_year(raw: str | None) -> int | None:
         return None
 
 
+def _is_unesco(tags: dict[str, str]) -> bool:
+    """
+    OSM'de Dünya Mirası alanları ``heritage:operator=whc`` ve ``ref:whc=1018``
+    (UNESCO World Heritage Centre kimliği) ile etiketlenir.
+    """
+    if tags.get("ref:whc"):
+        return True
+    operators = tags.get("heritage:operator", "").lower().split(";")
+    if "whc" in (op.strip() for op in operators):
+        return True
+    return any("unesco" in str(v).lower() for v in tags.values())
+
+
 def normalize_overpass(
     payload: dict[str, Any],
     *,
@@ -218,9 +231,7 @@ def normalize_overpass(
             osm_type=el.get("type"),
             osm_id=el.get("id"),
             tarihi_yapim_yili=_parse_year(tags.get("start_date") or tags.get("year")),
-            unesco=any(
-                "unesco" in str(v).lower() for v in tags.values()
-            ),
+            unesco=_is_unesco(tags),
             raw_payload=el,
         )
 

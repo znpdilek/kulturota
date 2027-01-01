@@ -20,6 +20,10 @@ from etl.normalize.text_utils import normalize_text
 
 logger = logging.getLogger(__name__)
 
+# Miras statüsü (P1435): Q9259 = UNESCO Dünya Mirası,
+# Q43113623 = Dünya Mirası alanının parçası (ör. Sardes).
+_UNESCO_STATUS_QIDS = frozenset({"Q9259", "Q43113623"})
+
 
 # "Point(27.34 37.94)"
 _WKT_POINT_RE = re.compile(r"Point\(\s*([+-]?\d+(?:\.\d+)?)\s+([+-]?\d+(?:\.\d+)?)\s*\)")
@@ -126,7 +130,7 @@ def normalize_wikidata(
         canonical_cats = wikidata_qids_to_canonical(type_ids_raw)
 
         heritage_qid = _qid_from_uri(_binding_value(b, "heritageStatus"))
-        unesco = bool(heritage_qid) and heritage_qid in {"Q9259"}  # Q9259 = UNESCO WHS
+        unesco = heritage_qid in _UNESCO_STATUS_QIDS
 
         rp = RawPlace(
             source="wikidata",

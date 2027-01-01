@@ -163,8 +163,15 @@ def merge_cluster(records: list[RawPlace]) -> tuple[RawPlace, dict[str, str | No
         deduped_oh.append(slot)
 
     # --- Tescil / UNESCO / yıl --------------------------------------------
-    tescil_pri = SOURCE_PRIORITY["tescil"]
-    unesco_val, src_unesco = _pick_value(by_source, tescil_pri, "unesco")
+    # ``False`` "bilgi yok" demektir; tek bir kaynağın işaretlemesi yeterlidir.
+    src_unesco = next(
+        (
+            src
+            for src in SOURCE_PRIORITY["tescil"]
+            if any(r.unesco for r in by_source.get(src, []))
+        ),
+        None,
+    )
 
     year_pri = SOURCE_PRIORITY["tarihi_yapim_yili"]
     year_val, src_year = _pick_value(by_source, year_pri, "tarihi_yapim_yili")
@@ -209,7 +216,7 @@ def merge_cluster(records: list[RawPlace]) -> tuple[RawPlace, dict[str, str | No
         osm_type=osm_record.osm_type if osm_record else None,
         osm_id=osm_record.osm_id if osm_record else None,
         tarihi_yapim_yili=int(year_val) if year_val is not None else None,
-        unesco=bool(unesco_val) if unesco_val is not None else False,
+        unesco=src_unesco is not None,
         has_required_fields=True,
         missing_field_reasons=[],
         raw_payload={"merged_from": [r.source_id for r in records]},

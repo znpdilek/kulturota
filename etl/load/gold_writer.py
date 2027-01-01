@@ -183,6 +183,52 @@ def _build_place(
 
 
 # ---------------------------------------------------------------------------
+# Upsert
+# ---------------------------------------------------------------------------
+SourceKey = tuple[str, str]
+
+
+def _index_places_by_source(db: Session) -> dict[SourceKey, uuid.UUID]:
+    """``(kaynak, kaynak_id)`` → mevcut ``places.id`` (en eski kayıt kazanır)."""
+    index: dict[SourceKey, uuid.UUID] = {}
+    rows = db.query(Place.id, Place.kaynak_atif).order_by(Place.created_at, Place.id)
+    for place_id, sources in rows:
+        for entry in sources or []:
+            index.setdefault((entry.get("src"), entry.get("id")), place_id)
+    return index
+
+
+def _enrich_place(place: Place, cluster: DedupCluster) -> None:
+    """
+    Var olan mekanı yeni çekilen veriyle tamamla.
+
+    Dolu alanlar ezilmez: isim, slug, açıklama veya fotoğraf sonradan elle ya
+    da AI katmanıyla düzeltilmiş olabilir. Yalnızca eksikler eklenir.
+    """
+    canonical = cluster.canonical
+    place.isim = {**canonical.to_isim_jsonb(), **(place.isim or {})}
+    place.kategori = list(
+        dict.fromkeys([*(place.kategori or []), *canonical.canonical_categories])
+    )
+    place.etiketler = list(dict.fromkeys([*(place.etiketler or []), *canonical.tags]))
+    place.unesco = place.unesco or canonical.unesco
+    if place.tarihi_yapim_yili is None:
+        place.tarihi_yapim_yili = canonical.tarihi_yapim_yili
+    if not place.kapak_foto_url:
+        place.kapak_foto_url = canonical.cover_photo_url
+
+    known = {(a.get("src"), a.get("id")) for a in place.kaynak_atif or []}
+    place.kaynak_atif = [
+        *(place.kaynak_atif or []),
+        *(
+            block
+            for block in _kaynak_atif_block(cluster)
+            if (block["src"], block["id"]) not in known
+        ),
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 def write_clusters_to_gold(
@@ -192,8 +238,12 @@ def write_clusters_to_gold(
     etl_run_id: uuid.UUID | None = None,
 ) -> tuple[list[Place], list[MergeDecisionLog]]:
     """
-    Otomatik merge cluster'larını ``places`` tablosuna yaz; her cluster için
-    bir :class:`MergeDecisionLog` satırı (lineage) üret.
+    Otomatik merge cluster'larını ``places`` tablosuna **upsert** et; her cluster
+    için bir :class:`MergeDecisionLog` satırı (lineage) üret.
+
+    Kümedeki kaynak kimliklerinden (``osm way/1``, ``wikidata Q1``) biri zaten
+    kayıtlıysa yeni satır açılmaz, var olan mekan tamamlanır. Böylece pipeline
+    tekrar çalıştırıldığında kopya oluşmaz.
 
     Bu fonksiyon TX'i kapatmaz (caller ``db.commit()`` çağırmalıdır) — bu
     sayede aynı pipeline run'ında diğer yazımlarla atomik birlikte gönderilir.
@@ -206,15 +256,31 @@ def write_clusters_to_gold(
     written_places: list[Place] = []
     written_logs: list[MergeDecisionLog] = []
 
+    by_source = _index_places_by_source(db)
+    updated = 0
+
     for cluster in clusters:
-        place = _build_place(db, cluster)
-        db.add(place)
-        db.flush()  # place.id kullanılabilsin
+        keys = [(m.source, m.source_id) for m in cluster.members]
+        existing_id = next((by_source[k] for k in keys if k in by_source), None)
+        if existing_id is None:
+            place = _build_place(db, cluster)
+            db.add(place)
+            db.flush()  # place.id kullanılabilsin
+            has_hours = False
+        else:
+            place = db.get(Place, existing_id)
+            _enrich_place(place, cluster)
+            has_hours = (
+                db.query(OpeningHours.id).filter_by(place_id=place.id).first() is not None
+            )
+            updated += 1
+        for key in keys:
+            by_source.setdefault(key, place.id)
 
         # Opening hours alt-tabloya
-        oh_rows = _to_opening_hours_rows(cluster.canonical.opening_hours, place.id)
-        for row in oh_rows:
-            db.add(row)
+        if not has_hours:
+            for row in _to_opening_hours_rows(cluster.canonical.opening_hours, place.id):
+                db.add(row)
 
         # Merge decision lineage
         if etl_run_id is not None:
@@ -240,8 +306,9 @@ def write_clusters_to_gold(
         written_places.append(place)
 
     logger.info(
-        "Gold yazıldı: %d place (auto_merge=%d, singleton=%d)",
+        "Gold yazıldı: %d place (güncellenen=%d, auto_merge=%d, singleton=%d)",
         len(written_places),
+        updated,
         sum(1 for c in clusters if not c.is_singleton),
         sum(1 for c in clusters if c.is_singleton),
     )

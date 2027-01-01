@@ -50,6 +50,9 @@ PRD §2 D1 ve §8.1: Tüm extract / normalize / dedup / load işlemleri
 
 ```
 bbox = (west=26.0, south=38.0, east=28.5, north=39.0)
+# Kutunun dışında kalan il şeritleri (--city ile ayrıca çekilir):
+izmir-guney = (west=27.0, south=37.85, east=28.3, north=38.0)   # Selçuk / Efes
+izmir-kuzey = (west=26.6, south=39.0, east=27.6, north=39.4)    # Bergama
 ```
 
 Bu kutu `etl/config.py:IZMIR_BBOX` içinde **frozen** olarak tutulur. Faz-2'de
@@ -80,6 +83,11 @@ Her extract çağrısı, **hiçbir dönüşüm uygulamadan** ham payload'ı
 
 Aynı (source, query, bbox) tripletini paylaşan re-run'lar aynı dosya yoluna
 yazar — operasyon **idempotent** (PRD §8.3).
+
+Gold yazımı da tekrar çalıştırılabilir: kaynak kimliği (`way/123`, `Q123`) zaten
+kayıtlıysa yeni satır açılmaz, yalnızca eksik alanlar tamamlanır. Eski sürümün
+bıraktığı kopyalar için `python -m scripts.merge_duplicate_places` (rapor) ve
+`--apply` (uygula) kullanılır.
 
 ---
 

@@ -111,7 +111,17 @@ def write_queue_entries(
         Yazılan satırlar (henüz commit edilmemiş).
     """
     written: list[AIDecisionQueue] = []
+    candidate_a, candidate_b = (
+        AIDecisionQueue.payload[side]["source_id"].astext
+        for side in ("candidate_a", "candidate_b")
+    )
+    # Pipeline tekrar çalıştığında aynı çift ikinci kez kuyruğa girmesin.
+    queued = {frozenset(row) for row in db.query(candidate_a, candidate_b)}
     for pair in pairs:
+        pair_key = frozenset((pair.record_a.source_id, pair.record_b.source_id))
+        if pair_key in queued:
+            continue
+        queued.add(pair_key)
         try:
             reason = AIDecisionReason(pair.reason)
         except ValueError:
