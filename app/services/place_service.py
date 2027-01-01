@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 import uuid
 from typing import Iterable
 
@@ -29,7 +30,6 @@ from geoalchemy2.functions import (
 )
 from geoalchemy2.shape import to_shape
 from sqlalchemy import (
-    String,
     and_,
     cast,
     func,
@@ -217,6 +217,25 @@ def _normalize_categories(categories: Iterable[str] | None) -> list[str]:
     return [c.strip().lower() for c in categories if c and c.strip()]
 
 
+# --- Türkçe duyarlı arama ---------------------------------------------------
+# PostgreSQL ``lower('İ')`` ile Python ``'İ'.lower()`` farklı sonuç verdiği için
+# iki taraf da aynı tabloyla sadeleştirilir: "İzmir", "izmir" ve "IZMIR" ya da
+# "Çeşme" ve "cesme" aynı sonucu döndürür.
+_FOLD_FROM = "İIıŞşĞğÜüÖöÇçÂâÎîÛû"
+_FOLD_TO = "iiissgguuooccaaiiuu"
+_FOLD_TABLE = str.maketrans(_FOLD_FROM, _FOLD_TO)
+
+
+def fold_search_text(value: str) -> str:
+    """Arama metnini büyük/küçük harf ve Türkçe karakterden bağımsızlaştır."""
+    return unicodedata.normalize("NFC", value).strip().translate(_FOLD_TABLE).lower()
+
+
+def _folded(column: object) -> object:
+    """:func:`fold_search_text` dönüşümünün SQL karşılığı."""
+    return func.lower(func.translate(column, _FOLD_FROM, _FOLD_TO))
+
+
 # --- Public API ------------------------------------------------------------
 def _city_boundary_geom(city: str | None = None) -> object:
     """Şehir sınır poligonu → PostGIS geometry (SRID 4326).
@@ -293,7 +312,7 @@ def list_places(
     Args:
         bbox: ``(min_lon, min_lat, max_lon, max_lat)``.
         categories: ``places.kategori && ARRAY[...]`` (overlap).
-        q: İsim araması — ``isim->>'tr'`` veya ``isim->>'en'`` ILIKE.
+        q: İsim araması — tr/en isim ve slug; Türkçe karaktere duyarsız.
         unesco: True ise sadece UNESCO Dünya Mirası.
         limit/offset: Sayfalama.
         enforce_izmir: True ise İzmir il poligonu zorunlu uygulanır.
@@ -322,13 +341,14 @@ def list_places(
     if normalized_categories:
         filters.append(Place.kategori.op("&&")(normalized_categories))
 
-    if q:
-        like = f"%{q.strip().lower()}%"
+    needle = fold_search_text(q) if q else ""
+    if needle:
+        # autoescape: kullanıcının yazdığı % ve _ joker sayılmaz.
         filters.append(
             or_(
-                func.lower(cast(Place.isim["tr"], String)).like(like),
-                func.lower(cast(Place.isim["en"], String)).like(like),
-                Place.slug.ilike(like),
+                _folded(Place.isim["tr"].astext).contains(needle, autoescape=True),
+                _folded(Place.isim["en"].astext).contains(needle, autoescape=True),
+                Place.slug.contains(needle, autoescape=True),
             )
         )
 
@@ -345,6 +365,8 @@ def list_places(
         .order_by(
             Place.kalite_skoru.desc().nullslast(),
             Place.updated_at.desc(),
+            # Eşitlikte sabit sıra: sayfalar arasında kayıt atlanmaz.
+            Place.id,
         )
         .limit(limit)
         .offset(offset)
@@ -359,7 +381,8 @@ def list_places(
             total=int(total),
             limit=limit,
             offset=offset,
-            has_more=(offset + len(items)) < int(total),
+            # Tekilleştirme öncesi sayı: aksi halde son sayfada da True kalır.
+            has_more=(offset + len(raw_items)) < int(total),
         ),
     )
 

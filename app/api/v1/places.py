@@ -31,10 +31,10 @@ PUBLIC_LIMIT = settings.RATE_LIMIT_PUBLIC_PER_MIN
 router = APIRouter(prefix="/places", tags=["places"])
 
 # Sayfa boyutu sınırları — PRD §12.1: cursor-based ileride genişletilecek.
-# `_LIMIT_MAX` Keşfet panelindeki "Tümü" akışı için 500 noktaya çıkarıldı;
-# bu sınır harita render performansını koruyacak şekilde belirlendi.
+# Keşfet haritası işaretleri kümelediği için tüm şehri az sayıda istekle çeker;
+# istemci `has_more` bitene kadar sayfaları dolaşır.
 _LIMIT_DEFAULT = 100
-_LIMIT_MAX = 500
+_LIMIT_MAX = 2000
 
 
 def _parse_bbox(raw: str | None) -> tuple[float, float, float, float] | None:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from app.api.v1 import api_router
 from app.core.config import settings
@@ -37,6 +38,8 @@ def create_app() -> FastAPI:
         redoc_url="/redoc",
     )
 
+    # Keşfet haritası tüm mekanları tek yanıtta alır; sıkıştırma boyutu düşürür.
+    application.add_middleware(GZipMiddleware, minimum_size=1024)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
