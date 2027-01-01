@@ -253,7 +253,7 @@ Bu kontrol, uygulama bypass edilse bile kayda izin vermez.
 5)  POST /v1/auth/refresh (rotate)  → 200, refresh değişti
 6)  Eski refresh tekrar gönder      → 401 auth.refresh_reuse  (tüm token revoke)
 7)  Yeni refresh de artık geçersiz  → 401
-8)  GET  /v1/places?limit=3         → 200, toplam 2 650 İzmir kaydı
+8)  GET  /v1/places?limit=3         → 200, İzmir mekanları
 9)  GET  /v1/places/{id}            → 200, kaynak_atif bloğu mevcut
 10) GET  /v1/places/nearby          → 200, ST_DWithin metre sıralı
 11) GET  /v1/places?bbox=İzmir      → 200, İzmir bbox toplam

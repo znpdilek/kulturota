@@ -1,5 +1,7 @@
 # KültürRota
 
+[![Testler](https://github.com/znpdilek/kulturota/actions/workflows/ci.yml/badge.svg)](https://github.com/znpdilek/kulturota/actions/workflows/ci.yml)
+
 Türkiye'nin kültürel mirasını harita üzerinde keşfetmek, gezi rotaları oluşturmak ve paylaşmak için web platformu. Pilot bölge: İzmir.
 
 ![KültürRota ana sayfa](docs/ekran.png)
@@ -30,6 +32,8 @@ kulturota/
 ├── app/                  # FastAPI uygulaması (api, models, schemas, services)
 ├── etl/                  # Veri toplama, normalleştirme, tekrar ayıklama, AI kararları
 ├── alembic/              # Veritabanı migration'ları
+├── data/                 # Hazır İzmir mekan verisi
+├── tests/                # Otomatik testler
 ├── scripts/              # Smoke testler ve yardımcı betikler
 ├── kulturota-frontend/   # React arayüzü
 ├── docs/                 # PRD'ler ve backend notları
@@ -49,6 +53,7 @@ source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
 alembic upgrade head
+python -m scripts.seed_places load   # 1.225 İzmir mekanı
 uvicorn app.main:app --reload    # http://localhost:8000/docs
 ```
 
@@ -74,5 +79,10 @@ TEST_POSTGRES_DB=kulturrota_test python -m pytest
 ## Belgeler
 
 - [Backend notları](docs/BACKEND.md)
+- [Canlıya alma](docs/CANLIYA-ALMA.md)
 - [Veri hattı (ETL)](etl/README.md)
 - [Ürün gereksinimleri](docs/PRD-KulturRota.md) ve [frontend gereksinimleri](docs/PRD-Frontend.md)
+
+## Veri kaynakları
+
+Mekan verisi © OpenStreetMap katkıcıları ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)) ve Wikidata (CC0) kaynaklıdır. `data/` altındaki veri ODbL ile paylaşılır.
