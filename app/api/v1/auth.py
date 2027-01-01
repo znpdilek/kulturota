@@ -115,7 +115,8 @@ def verify_email(
     description=(
         "Geçerli e-posta adresine yeni bir doğrulama bağlantısı üretir. "
         "Account enumeration koruması nedeniyle e-posta sistemde olsa da "
-        "olmasa da aynı yanıt döner."
+        "olmasa da aynı yanıt döner; bağlantı yanıtta yer almaz. Yalnızca "
+        "SMTP kapalıyken (demo modu) doğru şifre gönderilirse bağlantı döner."
     ),
     dependencies=[Depends(rate_limit("auth.resend_verification", limit=AUTH_LIMIT))],
 )
@@ -124,8 +125,13 @@ def resend_verification(
     db: DbSession,
     background_tasks: BackgroundTasks,
 ) -> RegisterResponse:
-    response = auth_service.resend_verification(db, payload.email)
-    return _dispatch_verification_email(background_tasks, response)
+    public, private = auth_service.resend_verification(
+        db, payload.email, password=payload.password
+    )
+    if private is not None:
+        # Kopya: gönderim yardımcısı üretimde token'ı yanıttan siler.
+        _dispatch_verification_email(background_tasks, private.model_copy())
+    return public
 
 
 @router.post(

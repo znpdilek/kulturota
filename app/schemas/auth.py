@@ -138,6 +138,11 @@ class EmailVerificationRequest(BaseModel):
 
 
 class ResendVerificationRequest(BaseModel):
-    """``POST /v1/auth/resend-verification`` payload'ı."""
+    """``POST /v1/auth/resend-verification`` payload'ı.
+
+    ``password`` yalnızca demo modunda (SMTP kapalı) kullanılır: bağlantı
+    yanıt içinde ancak hesap sahibine gösterilir.
+    """
 
     email: EmailStr
+    password: Annotated[str | None, Field(default=None, max_length=128)] = None

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
 from sqlalchemy import or_, select, update
@@ -35,6 +35,7 @@ from app.core.security import (
     create_refresh_token,
     decode_token,
     hash_password,
+    verify_dummy_password,
     verify_password,
 )
 from app.models.refresh_token import RefreshToken
@@ -242,8 +243,32 @@ def verify_email(
             code="auth.user_not_found",
         )
 
-    if user.email_verified_at is None:
-        user.email_verified_at = datetime.now(tz=timezone.utc)
+    if not user.is_active:
+        raise ProblemDetailsError(
+            status=403,
+            title="Forbidden",
+            detail="Hesabınız askıya alınmış.",
+            code="auth.inactive",
+        )
+
+    # Koşullu UPDATE bağlantıyı tek kullanımlık yapar: aynı anda gelen iki
+    # istekten yalnızca biri satırı günceller, diğeri oturum alamaz.
+    consumed = db.execute(
+        update(User)
+        .where(User.id == user.id, User.email_verified_at.is_(None))
+        .values(email_verified_at=datetime.now(tz=timezone.utc))
+    )
+    if consumed.rowcount != 1:
+        db.rollback()
+        raise ProblemDetailsError(
+            status=400,
+            title="Bad Request",
+            detail=(
+                "Bu doğrulama bağlantısı daha önce kullanılmış. "
+                "Hesabınıza giriş yapabilirsiniz."
+            ),
+            code="auth.already_verified",
+        )
 
     tokens = _mint_token_pair(db, user, request=request)
     user.last_login_at = datetime.now(tz=timezone.utc)
@@ -252,28 +277,45 @@ def verify_email(
     return user, tokens
 
 
-def resend_verification(db: Session, email: str) -> RegisterResponse:
-    """Doğrulama bağlantısını tekrar oluştur. Güvenlik notu: e-posta var olsa
-    da olmasa da aynı mesajı döneriz (account enumeration koruması)."""
+def resend_verification(
+    db: Session,
+    email: str,
+    *,
+    password: str | None = None,
+) -> tuple[RegisterResponse, RegisterResponse | None]:
+    """Doğrulama bağlantısını tekrar oluştur.
+
+    İki değer döner:
+
+    * İstemciye verilecek genel yanıt. E-posta kayıtlı olsa da olmasa da
+      aynıdır ve token içermez (account enumeration koruması).
+    * E-postayla gönderilecek, token'lı yanıt; gönderilecek bir şey yoksa
+      ``None``.
+
+    Yalnızca demo modunda (SMTP kapalı) ve hesabın şifresi doğru verildiyse
+    token'lı yanıt istemciye de döner. Aksi halde e-posta adresini bilen
+    herkes doğrulanmamış bir hesapta oturum açabilirdi.
+    """
     user = db.scalar(select(User).where(User.email == email.lower()))
     generic_message = (
         "Eğer bu e-posta sistemde kayıtlı ve henüz doğrulanmamışsa, yeni "
         "doğrulama bağlantısı oluşturuldu."
     )
+    public = RegisterResponse(
+        message=generic_message,
+        email=email.lower(),
+        user_id="",
+        verification_token="",
+        verification_url="",
+        expires_at=datetime.now(tz=timezone.utc) + timedelta(days=1),
+    )
     if user is None or user.email_verified_at is not None:
-        return RegisterResponse(
-            message=generic_message,
-            email=email.lower(),
-            user_id="",
-            verification_token="",
-            verification_url="",
-            expires_at=datetime.now(tz=timezone.utc),
-        )
+        return public, None
 
     verify_token, _jti, verify_exp = create_email_verification_token(
         subject=user.id, role=user.role
     )
-    return RegisterResponse(
+    private = RegisterResponse(
         message=generic_message,
         email=user.email,
         user_id=str(user.id),
@@ -281,6 +323,14 @@ def resend_verification(db: Session, email: str) -> RegisterResponse:
         verification_url=_build_verification_url(verify_token),
         expires_at=verify_exp,
     )
+    owns_account = bool(
+        password
+        and user.password_hash
+        and verify_password(password, user.password_hash)
+    )
+    if not settings.EMAIL_ENABLED and owns_account:
+        return private, private
+    return public, private
 
 
 def login_user(
@@ -296,25 +346,20 @@ def login_user(
     )
     user = db.scalar(stmt)
 
-    if user is None:
-        # Account enumeration koruması: kullanıcı yok ile şifre yanlış aynı kod.
-        raise ProblemDetailsError(
-            status=401,
-            title="Unauthorized",
-            detail="Böyle bir kullanıcı bulunamadı veya şifre hatalı.",
-            code="auth.invalid_credentials",
-            extras={"field": "identifier"},
-        )
+    # Account enumeration koruması: "kullanıcı yok" ile "şifre yanlış" aynı
+    # yanıtı, yaklaşık aynı sürede döndürür.
+    if user is None or not user.password_hash:
+        verify_dummy_password(payload.password)
+        password_ok = False
+    else:
+        password_ok = verify_password(payload.password, user.password_hash)
 
-    if not user.password_hash or not verify_password(
-        payload.password, user.password_hash
-    ):
+    if not password_ok:
         raise ProblemDetailsError(
             status=401,
             title="Unauthorized",
-            detail="Girdiğiniz şifre hatalı. Lütfen yeniden deneyin.",
-            code="auth.invalid_password",
-            extras={"field": "password"},
+            detail="E-posta/kullanıcı adı veya şifre hatalı.",
+            code="auth.invalid_credentials",
         )
 
     if not user.is_active:

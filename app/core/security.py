@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Any
 
 from jose import JWTError, jwt
@@ -52,6 +53,19 @@ def verify_password(password: str, password_hash: str) -> bool:
         return _pwd_context.verify(password, password_hash)
     except Exception:  # noqa: BLE001 — argon2 farklı hash şemasında patlayabilir
         return False
+
+
+@lru_cache(maxsize=1)
+def _dummy_hash() -> str:
+    return hash_password("kullanici-yok")
+
+
+def verify_dummy_password(password: str) -> None:
+    """Kullanıcı yokken de aynı hash maliyetini öde.
+
+    Aksi halde yanıt süresi farkı, hesabın var olup olmadığını belli eder.
+    """
+    verify_password(password, _dummy_hash())
 
 
 # --- JWT --------------------------------------------------------------------
