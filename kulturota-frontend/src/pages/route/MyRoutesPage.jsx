@@ -1,27 +1,36 @@
 import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Map, MapPin, Calendar, Loader2 } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Map, MapPin, Calendar, Loader2, Trash2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { routeService } from '../../services/routeService';
-import { Link } from 'react-router-dom'; // Bunu ekle
+import { Link } from 'react-router-dom';
 
 const MyRoutesPage = () => {
+  const queryClient = useQueryClient();
   // Backend'den kullanıcının rotalarını çekiyoruz
   const { data: response, isLoading, isError } = useQuery({
     queryKey: ['myRoutes'],
     queryFn: () => routeService.list()
   });
 
+  const handleDelete = async (e, route) => {
+    e.preventDefault(); // kart Link'inin tetiklenmesini engelle
+    e.stopPropagation();
+    const ok = window.confirm(`"${route.title}" rotası kalıcı olarak silinsin mi?`);
+    if (!ok) return;
+    try {
+      await routeService.remove(route.id);
+      toast.success('Rota silindi.');
+      queryClient.invalidateQueries({ queryKey: ['myRoutes'] });
+    } catch {
+      toast.error('Rota silinemedi, tekrar deneyin.');
+    }
+  };
+
   // Gelen veriyi güvenli bir diziye (array) çeviriyoruz
   let safeRoutes = [];
   if (response?.data) {
-    safeRoutes = Array.isArray(response.data) ? response.data : 
-                 Array.isArray(response.data.items) ? response.data.items : [];
-  }
-
-  // 🕵️‍♂️ AJANIMIZ BURADA: FastAPI listeleme için bize tam olarak hangi isimleri gönderiyor?
-  console.log("🕵️‍♂️ GELEN ROTA VERİSİ:", safeRoutes);
-  if (response?.data) {
-    safeRoutes = Array.isArray(response.data) ? response.data : 
+    safeRoutes = Array.isArray(response.data) ? response.data :
                  Array.isArray(response.data.items) ? response.data.items : [];
   }
 
@@ -76,6 +85,13 @@ const MyRoutesPage = () => {
                     Herkese Açık
                   </span>
                 )}
+                <button
+                  onClick={(e) => handleDelete(e, route)}
+                  title="Rotayı sil"
+                  className="absolute top-3 left-3 bg-white/90 hover:bg-white text-stone-400 hover:text-rose-rug p-1.5 rounded-full shadow-sm transition-colors"
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
 
               {/* Kart İçeriği */}

@@ -17,14 +17,19 @@ const Navbar = () => {
           {/* Menü Linkleri */}
           <div className="hidden md:flex space-x-8">
             <Link to="/kesfet" className="font-ui text-stone-600 hover:text-sienna transition-colors">Keşfet</Link>
-            
+            <Link to="/rotalar" className="font-ui text-stone-600 hover:text-sienna transition-colors">Rotalar</Link>
+
             {/* Rota Oluştur Linki: Sadece giriş yapmış kullanıcılar görebilir */}
             {isAuthenticated && (
               <Link to="/rota-olustur" className="font-ui text-sienna font-medium hover:text-amber transition-colors">Rota Oluştur</Link>
             )}
-            
+
             {isAuthenticated && (
               <Link to="/rotalarim" className="font-ui text-stone-600 hover:text-sienna transition-colors">Rotalarım</Link>
+            )}
+
+            {isAuthenticated && (
+              <Link to="/favorilerim" className="font-ui text-stone-600 hover:text-sienna transition-colors">Favorilerim</Link>
             )}
           </div>
 

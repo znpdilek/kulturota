@@ -27,7 +27,14 @@ const VerifyEmailPage = () => {
       try {
         const response = await authService.verifyEmail(token);
         const data = response.data || {};
-        login(data.access_token, data.user || null);
+        // Token çiftinin tamamını sakla (refresh dahil)
+        login(data, null);
+        try {
+          const me = await authService.getMe();
+          useAuthStore.getState().setUser(me.data);
+        } catch {
+          // profil çekilemese de doğrulama geçerli
+        }
         setStatus('success');
         toast.success('E-postanız doğrulandı, hoş geldiniz!');
         setTimeout(() => navigate('/', { replace: true }), 1200);

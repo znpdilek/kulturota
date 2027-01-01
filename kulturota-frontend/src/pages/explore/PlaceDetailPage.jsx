@@ -11,9 +11,15 @@ import {
   ImagePlus,
   X,
   Camera,
+  Heart,
+  Route as RouteIcon,
+  Trash2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { placeService } from '../../services/placeService';
+import { favoriteService } from '../../services/routeService';
+import { useRouteStore } from '../../store/routeStore';
+import { useAuthStore } from '../../store/authStore';
 import { getCategoryConfig } from '../../constants/categories';
 
 const resolvePlaceName = (place) => {
@@ -37,6 +43,63 @@ const PlaceDetailPage = () => {
   const [comment, setComment] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
+
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const currentUser = useAuthStore((s) => s.user);
+  const { routeStops, addStop, removeStop } = useRouteStore();
+
+  const handleDeletePhoto = async (e, photo) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!window.confirm('Bu fotoğraf kalıcı olarak silinsin mi?')) return;
+    try {
+      await placeService.deletePhoto(photo.id);
+      toast.success('Fotoğraf silindi.');
+      queryClient.invalidateQueries({ queryKey: ['placePhotos', id] });
+    } catch {
+      toast.error('Fotoğraf silinemedi.');
+    }
+  };
+
+  const handleDeleteReview = async (review) => {
+    if (!window.confirm('Yorumunuz kalıcı olarak silinsin mi?')) return;
+    try {
+      await placeService.deleteReview(id, review.id);
+      toast.success('Yorum silindi.');
+      queryClient.invalidateQueries({ queryKey: ['placeReviews', id] });
+    } catch {
+      toast.error('Yorum silinemedi.');
+    }
+  };
+
+  // Favoriler — sadece giriş yapan kullanıcı için sorgulanır
+  const { data: favData } = useQuery({
+    queryKey: ['myFavorites'],
+    queryFn: () => favoriteService.list(),
+    enabled: isAuthenticated,
+  });
+  const favoriteIds = (favData?.data?.items || []).map((p) => p.id);
+  const isFavorite = favoriteIds.includes(id);
+  const isInRoute = routeStops.some((s) => s.id === id);
+
+  const toggleFavorite = async () => {
+    if (!isAuthenticated) {
+      toast.error('Favorilere eklemek için giriş yapın.');
+      return;
+    }
+    try {
+      if (isFavorite) {
+        await favoriteService.remove(id);
+        toast.success('Favorilerden çıkarıldı.');
+      } else {
+        await favoriteService.add(id);
+        toast.success('Favorilere eklendi!');
+      }
+      queryClient.invalidateQueries({ queryKey: ['myFavorites'] });
+    } catch {
+      toast.error('İşlem başarısız, tekrar deneyin.');
+    }
+  };
 
   const { data: placeData, isLoading: isPlaceLoading } = useQuery({
     queryKey: ['placeDetail', id],
@@ -129,48 +192,46 @@ const PlaceDetailPage = () => {
       return;
     }
 
+    // Fotoğraf ve yorum BİRBİRİNDEN BAĞIMSIZ gönderilir — biri başarısız
+    // olsa bile diğeri denenir (eskiden fotoğraf hatası yorumu da iptal
+    // ediyordu ve ikisi birden gönderilince hiçbiri görünmüyordu).
     let photoUploaded = false;
     let reviewSubmitted = false;
-    let anyError = null;
+    const errors = [];
 
-    try {
-      if (hasPhoto) {
-        const formData = new FormData();
-        formData.append('place_id', id);
-        formData.append('file', photoFile);
-        try {
-          await photoMutation.mutateAsync(formData);
-          photoUploaded = true;
-        } catch (err) {
-          const status = err.response?.status;
-          if (status === 413) anyError = 'Fotoğraf 5MB sınırını aştı.';
-          else if (status === 415) anyError = 'Geçersiz fotoğraf formatı.';
-          else anyError = 'Fotoğraf yüklenemedi.';
-          throw err;
+    if (hasPhoto) {
+      const formData = new FormData();
+      formData.append('place_id', id);
+      formData.append('file', photoFile);
+      try {
+        await photoMutation.mutateAsync(formData);
+        photoUploaded = true;
+      } catch (err) {
+        const status = err.response?.status;
+        const detail = err.response?.data?.detail;
+        if (status === 413) errors.push('Fotoğraf 5MB sınırını aştı.');
+        else if (status === 415) errors.push('Geçersiz fotoğraf formatı (sadece JPG/PNG).');
+        else errors.push(detail || 'Fotoğraf yüklenemedi.');
+      }
+    }
+
+    if (hasComment) {
+      const reviewPayload = {
+        rating,
+        body: comment.trim(),
+        visited_at: new Date().toISOString().split('T')[0],
+      };
+      try {
+        await reviewMutation.mutateAsync(reviewPayload);
+        reviewSubmitted = true;
+      } catch (err) {
+        const detail = err.response?.data?.detail;
+        if (err.response?.status === 409) {
+          errors.push(detail || 'Bu mekana zaten yorum yapmışsınız.');
+        } else {
+          errors.push(detail || 'Yorum eklenemedi.');
         }
       }
-
-      if (hasComment) {
-        const reviewPayload = {
-          rating,
-          body: comment.trim(),
-          visited_at: new Date().toISOString().split('T')[0],
-        };
-        try {
-          await reviewMutation.mutateAsync(reviewPayload);
-          reviewSubmitted = true;
-        } catch (err) {
-          const detail = err.response?.data?.detail;
-          if (err.response?.status === 409) {
-            anyError = detail || 'Bu mekana zaten yorum yapmışsınız.';
-          } else {
-            anyError = detail || 'Yorum eklenemedi.';
-          }
-          throw err;
-        }
-      }
-    } catch {
-      // Aşağıda tek noktadan toast bas
     }
 
     if (photoUploaded || reviewSubmitted) {
@@ -178,16 +239,17 @@ const PlaceDetailPage = () => {
       if (photoUploaded) parts.push('fotoğraf');
       if (reviewSubmitted) parts.push('yorum');
       toast.success(`${parts.join(' ve ')} eklendi!`);
-      setComment('');
-      setRating(5);
-      removePhoto();
+      if (reviewSubmitted) {
+        setComment('');
+        setRating(5);
+      }
+      if (photoUploaded) removePhoto();
       queryClient.invalidateQueries({ queryKey: ['placeReviews', id] });
       queryClient.invalidateQueries({ queryKey: ['placePhotos', id] });
     }
 
-    if (anyError && !photoUploaded && !reviewSubmitted) {
-      toast.error(anyError);
-    }
+    // Başarısız olan parçaların hatasını ayrı ayrı göster
+    errors.forEach((msg) => toast.error(msg));
   };
 
   const isSubmitting = reviewMutation.isPending || photoMutation.isPending;
@@ -234,9 +296,43 @@ const PlaceDetailPage = () => {
               {placeName}
             </h1>
 
-            <div className="flex items-center gap-2 text-stone-600 font-ui bg-stone-50 px-3 py-1.5 rounded-full border border-stone-100 w-max max-w-full mb-6">
-              <MapPin size={16} className="text-turquoise shrink-0" />
-              <span className="truncate">{place.sehir || place.city || 'İzmir'}</span>
+            <div className="flex flex-wrap items-center gap-3 mb-6">
+              <div className="flex items-center gap-2 text-stone-600 font-ui bg-stone-50 px-3 py-1.5 rounded-full border border-stone-100 w-max max-w-full">
+                <MapPin size={16} className="text-turquoise shrink-0" />
+                <span className="truncate">{place.sehir || place.city || 'İzmir'}</span>
+              </div>
+
+              <button
+                onClick={toggleFavorite}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full font-ui text-sm border transition-all ${
+                  isFavorite
+                    ? 'bg-rose-rug/10 text-rose-rug border-rose-rug/30'
+                    : 'bg-white text-stone-600 border-stone-200 hover:border-rose-rug hover:text-rose-rug'
+                }`}
+              >
+                <Heart size={15} fill={isFavorite ? 'currentColor' : 'none'} />
+                {isFavorite ? 'Favorilerde' : 'Favorile'}
+              </button>
+
+              <button
+                onClick={() => {
+                  if (isInRoute) {
+                    removeStop(id);
+                    toast.success('Mekan rotadan çıkarıldı.');
+                  } else {
+                    addStop(place);
+                    toast.success('Mekan rotanıza eklendi! Rota Oluştur sayfasından devam edin.');
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full font-ui text-sm border transition-all ${
+                  isInRoute
+                    ? 'bg-turquoise/10 text-turquoise border-turquoise/30'
+                    : 'bg-white text-stone-600 border-stone-200 hover:border-amber hover:text-sienna'
+                }`}
+              >
+                <RouteIcon size={15} />
+                {isInRoute ? 'Rotada ✓' : 'Rotaya Ekle'}
+              </button>
             </div>
 
             <p className="font-body text-stone-700 leading-relaxed text-base md:text-lg whitespace-pre-line">
@@ -266,9 +362,19 @@ const PlaceDetailPage = () => {
                     href={p.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="block bg-stone-100 rounded-lg overflow-hidden aspect-square hover:opacity-90 transition-opacity"
+                    className="relative block bg-stone-100 rounded-lg overflow-hidden aspect-square hover:opacity-90 transition-opacity group/photo"
                   >
                     <img src={p.thumb_url || p.url} alt="Mekan" className="w-full h-full object-cover" />
+                    {/* Sadece fotoğrafın sahibi silebilir */}
+                    {currentUser?.id === p.user_id && (
+                      <button
+                        onClick={(e) => handleDeletePhoto(e, p)}
+                        title="Fotoğrafımı sil"
+                        className="absolute top-1.5 right-1.5 bg-white/90 hover:bg-white text-stone-500 hover:text-rose-rug p-1.5 rounded-full shadow-sm transition-colors"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
                   </a>
                 ))}
               </div>
@@ -379,6 +485,11 @@ const PlaceDetailPage = () => {
                 const reviewText = String(review?.body || review?.comment || review?.text || '');
                 const stars = Number(review?.rating) || 5;
 
+                const isMyReview =
+                  !!currentUser?.id &&
+                  (review?.author?.id === currentUser.id ||
+                    review?.user_id === currentUser.id);
+
                 return (
                   <div key={review?.id || idx} className="border-b border-stone-100 pb-5 last:border-0">
                     <div className="flex justify-between items-start mb-2 gap-3">
@@ -388,15 +499,27 @@ const PlaceDetailPage = () => {
                         </div>
                         <span className="font-ui font-semibold text-stone-700 truncate">{userName}</span>
                       </div>
-                      <div className="flex text-amber shrink-0">
-                        {[...Array(5)].map((_, i) => (
-                          <Star
-                            key={i}
-                            size={14}
-                            fill={i < stars ? 'currentColor' : 'none'}
-                            className={i >= stars ? 'text-stone-200' : ''}
-                          />
-                        ))}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex text-amber">
+                          {[...Array(5)].map((_, i) => (
+                            <Star
+                              key={i}
+                              size={14}
+                              fill={i < stars ? 'currentColor' : 'none'}
+                              className={i >= stars ? 'text-stone-200' : ''}
+                            />
+                          ))}
+                        </div>
+                        {/* Sadece yorumun sahibi silebilir */}
+                        {isMyReview && (
+                          <button
+                            onClick={() => handleDeleteReview(review)}
+                            title="Yorumumu sil"
+                            className="text-stone-300 hover:text-rose-rug transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </div>
                     {reviewText && (

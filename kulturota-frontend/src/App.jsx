@@ -8,11 +8,14 @@ import RegisterPage from './pages/auth/RegisterPage';
 import VerifyEmailPage from './pages/auth/VerifyEmailPage';
 import Navbar from './components/layout/Navbar';
 import AuthGuard from './components/layout/AuthGuard';
+import ErrorBoundary from './components/layout/ErrorBoundary';
 import ExplorePage from './pages/explore/ExplorePage';
 import RouteBuilderPage from './pages/route/RouteBuilderPage';
 import { useAuthStore } from './store/authStore';
 import MyRoutesPage from './pages/route/MyRoutesPage';
 import RouteDetailPage from './pages/route/RouteDetailPage';
+import PublicRoutesPage from './pages/route/PublicRoutesPage';
+import FavoritesPage from './pages/explore/FavoritesPage';
 import PlaceDetailPage from './pages/explore/PlaceDetailPage';
 import HomePage from './pages/HomePage';
 
@@ -35,21 +38,30 @@ function App() {
         <div className="flex flex-col min-h-screen">
           <Navbar />
           <main className="flex-grow">
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/kesfet" element={<ExplorePage />} />
-
-              <Route path="/giris" element={!isAuthenticated ? <LoginPage /> : <Navigate to="/" />} />
-              <Route path="/kayit" element={!isAuthenticated ? <RegisterPage /> : <Navigate to="/" />} />
-              <Route path="/dogrula" element={<VerifyEmailPage />} />
-
-              <Route element={<AuthGuard />}>
-                <Route path="/rota-olustur" element={<RouteBuilderPage />} />
-                <Route path="/rotalarim" element={<MyRoutesPage />} />
+            <ErrorBoundary>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/kesfet" element={<ExplorePage />} />
+                {/* Mekan detayı, rota keşfi ve paylaşılan rota detayları
+                    halka açık; etkileşim (yorum/beğeni) giriş gerektirir. */}
                 <Route path="/mekanlar/:id" element={<PlaceDetailPage />} />
+                <Route path="/rotalar" element={<PublicRoutesPage />} />
                 <Route path="/rotalar/:id" element={<RouteDetailPage />} />
-              </Route>
-            </Routes>
+
+                <Route path="/giris" element={!isAuthenticated ? <LoginPage /> : <Navigate to="/" />} />
+                <Route path="/kayit" element={!isAuthenticated ? <RegisterPage /> : <Navigate to="/" />} />
+                <Route path="/dogrula" element={<VerifyEmailPage />} />
+
+                <Route element={<AuthGuard />}>
+                  <Route path="/rota-olustur" element={<RouteBuilderPage />} />
+                  <Route path="/rotalarim" element={<MyRoutesPage />} />
+                  <Route path="/favorilerim" element={<FavoritesPage />} />
+                </Route>
+
+                {/* Eşleşmeyen URL'lerde beyaz ekran yerine ana sayfa */}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </ErrorBoundary>
           </main>
         </div>
       </BrowserRouter>

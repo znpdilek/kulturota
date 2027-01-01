@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, Polygon } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate, Link } from 'react-router-dom';
 import { placeService } from '../../services/placeService';
 import PlaceCard from '../../components/place/PlaceCard';
-import { getCategoryConfig } from '../../constants/categories';
-import { Link } from 'react-router-dom';
+import ClusteredPlaceMarkers from '../../components/map/ClusteredPlaceMarkers';
+import { CITIES, DEFAULT_CITY, getCity } from '../../constants/cities';
+import { TILE_URL, TILE_ATTRIBUTION, BOUNDARY_STYLE } from '../../constants/map';
 
-// PRD §2 D1 — pilot şehir İzmir. Harita merkezi + sıkı bbox burada belirlenir.
+// PRD §2 D1 — pilot şehir İzmir. Harita merkezi + bbox; asıl il sınırı
+// filtresi backend'de (IZMIR_BOUNDARY_WKT + ST_Within) uygulanır.
 const IZMIR_CENTER = [38.42, 27.14];
-const IZMIR_BOUNDS = L.latLngBounds(L.latLng(37.78, 26.10), L.latLng(39.18, 28.42));
-const IZMIR_BBOX_PARAM = '26.10,37.78,28.42,39.18';
+const IZMIR_BOUNDS = L.latLngBounds(L.latLng(37.80, 26.10), L.latLng(39.40, 28.50));
+const IZMIR_BBOX_PARAM = '26.10,37.80,28.50,39.40';
 
 const CATEGORIES = [
   { id: 'all', label: 'Tümü' },
@@ -37,41 +40,19 @@ const CATEGORIES = [
   { id: 'historic_site', label: 'Tarihi Alan' },
 ];
 
-const createCustomIcon = (rawCategory) => {
-  const config = getCategoryConfig(rawCategory);
-  return L.divIcon({
-    className: 'bg-transparent border-0',
-    html: `
-      <div style="
-        background-color: ${config.color};
-        width: 24px;
-        height: 24px;
-        border-radius: 50% 50% 50% 0;
-        transform: rotate(-45deg);
-        border: 2px solid white;
-        box-shadow: 2px 2px 6px rgba(0,0,0,0.4);
-      "></div>
-    `,
-    iconSize: [24, 24],
-    iconAnchor: [12, 24],
-    popupAnchor: [0, -24],
-  });
-};
-
-const resolvePlaceName = (place) => {
-  if (!place) return 'İsimsiz Mekan';
-  if (typeof place.isim === 'object') return place.isim?.tr || place.isim?.en || 'İsimsiz Mekan';
-  return place.isim || place.name || 'İsimsiz Mekan';
-};
-
 const ExplorePage = () => {
+  const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [isUnescoOnly, setIsUnescoOnly] = useState(false);
   const [isPanelOpen, setIsPanelOpen] = useState(true);
+  const [selectedCity, setSelectedCity] = useState(DEFAULT_CITY);
 
   const { data: response, isLoading, isError } = useQuery({
-    queryKey: ['places', { category: selectedCategory, unesco: isUnescoOnly, q: searchQuery }],
+    queryKey: [
+      'places',
+      { category: selectedCategory, unesco: isUnescoOnly, q: searchQuery, city: selectedCity },
+    ],
     queryFn: () =>
       placeService.list({
         // "Tümü" filtresi: backend max limit (500) ile mekanları getir;
@@ -81,6 +62,7 @@ const ExplorePage = () => {
         category: selectedCategory === 'all' ? undefined : selectedCategory,
         unesco: isUnescoOnly ? true : undefined,
         q: searchQuery || undefined,
+        city: selectedCity,
       }),
   });
 
@@ -105,12 +87,26 @@ const ExplorePage = () => {
         }`}
       >
         <div className="p-6 border-b border-stone-200">
-          <div className="flex items-baseline justify-between mb-4">
+          <div className="flex items-baseline justify-between mb-2">
             <h2 className="font-display text-display-lg text-sienna">Keşfet</h2>
             <span className="font-ui text-xs text-stone-500">
               {isLoading ? '...' : `${safePlaces.length} mekan`}
             </span>
           </div>
+
+          {/* Şehir seçici — Türkiye geneline genişleme hazırlığı */}
+          <select
+            value={selectedCity}
+            onChange={(e) => setSelectedCity(e.target.value)}
+            className="w-full bg-white border border-stone-200 py-2 px-3 rounded-card font-ui text-sm text-stone-700 mb-4 focus:outline-none focus:ring-2 focus:ring-amber/20"
+          >
+            {CITIES.map((c) => (
+              <option key={c.id} value={c.id} disabled={!c.active}>
+                {c.name}
+                {!c.active ? ' (yakında)' : ''}
+              </option>
+            ))}
+          </select>
 
           <div className="relative mb-4">
             <input
@@ -202,54 +198,22 @@ const ExplorePage = () => {
           className="w-full h-full"
           zoomControl={false}
         >
-          <TileLayer
-            attribution='&copy; OpenStreetMap contributors'
-            url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-          />
+          <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
 
-          {!isLoading &&
-            safePlaces.map((place, index) => {
-              if (!place) return null;
+          {/* Seçili şehrin il sınırı (ince turkuaz; rota çizgisiyle karışmaz) */}
+          {getCity(selectedCity).boundary && (
+            <Polygon
+              positions={getCity(selectedCity).boundary}
+              pathOptions={BOUNDARY_STYLE}
+            />
+          )}
 
-              let lat;
-              let lng;
-              if (place.koordinat) {
-                lat = place.koordinat.enlem || place.koordinat.lat || place.koordinat.latitude;
-                lng = place.koordinat.boylam || place.koordinat.lng || place.koordinat.longitude;
-              } else {
-                lat = place.lat || place.latitude || place.enlem;
-                lng = place.lng || place.longitude || place.boylam;
-              }
-
-              if (!lat || !lng) return null;
-
-              const placeName = resolvePlaceName(place);
-              const rawCategory =
-                Array.isArray(place.kategori) && place.kategori.length > 0
-                  ? place.kategori[0]
-                  : place.kategori || place.category;
-
-              return (
-                <Marker
-                  key={`marker-${place.id || index}`}
-                  position={[lat, lng]}
-                  icon={createCustomIcon(rawCategory)}
-                >
-                  <Popup className="font-ui">
-                    <span className="font-semibold text-sienna">{placeName}</span>
-                    <br />
-                    {place.sehir || place.il || place.city || 'İzmir'}
-                    <br />
-                    <Link
-                      to={`/mekanlar/${place.id}`}
-                      className="text-amber font-semibold underline text-xs"
-                    >
-                      Detayları gör →
-                    </Link>
-                  </Popup>
-                </Marker>
-              );
-            })}
+          {!isLoading && (
+            <ClusteredPlaceMarkers
+              places={safePlaces}
+              onSelect={(place) => navigate(`/mekanlar/${place.id}`)}
+            />
+          )}
         </MapContainer>
       </div>
     </div>

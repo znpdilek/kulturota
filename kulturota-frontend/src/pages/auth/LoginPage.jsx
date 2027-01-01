@@ -36,8 +36,17 @@ const LoginPage = () => {
     try {
       const response = await authService.login(data);
       const tokens = response.data || {};
-      login(tokens.access_token, tokens.user || null);
+      // Token çiftinin TAMAMINI sakla (refresh dahil) — 15 dk sonra oturum
+      // kopmasın diye api.js sessiz yenileme yapar.
+      login(tokens, null);
       toast.success('Hoş geldiniz!');
+      // Navbar'da kullanıcı adını gösterebilmek için profili çek
+      try {
+        const me = await authService.getMe();
+        useAuthStore.getState().setUser(me.data);
+      } catch {
+        // profil çekilemese de giriş geçerli
+      }
     } catch (error) {
       const problem = error?.response?.data || {};
       const code = problem.code;

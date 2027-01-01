@@ -116,29 +116,50 @@ const RegisterPage = () => {
           <p className="font-body text-stone-700 mb-6 leading-relaxed">
             <strong>{pendingVerification.email}</strong> adresine bir doğrulama
             bağlantısı gönderdik. Hesabınızı aktif etmek ve KültürRota'ya giriş
-            yapmak için bağlantıya tıklayın.
+            yapmak için e-postanızdaki bağlantıya tıklayın. (Gelen kutusunda
+            yoksa spam/önemsiz klasörünü kontrol edin.)
           </p>
 
-          <div className="bg-white border border-stone-200 rounded-card p-4 text-left mb-6">
-            <p className="font-ui text-xs text-stone-500 mb-2 uppercase tracking-wider">
-              Demo modu — doğrulama bağlantısı
-            </p>
-            <a
-              href={`/dogrula?token=${pendingVerification.verification_token}`}
-              className="text-sienna hover:text-amber font-ui text-sm break-all inline-flex items-start gap-2"
-            >
-              <ExternalLink size={16} className="mt-0.5 shrink-0" />
-              {pendingVerification.verification_url}
-            </a>
-          </div>
+          {/* Token sadece SMTP kapalıyken (geliştirme/demo modu) yanıt
+              içinde döner; üretimde gerçek e-posta gönderilir. */}
+          {pendingVerification.verification_token && (
+            <div className="bg-white border border-stone-200 rounded-card p-4 text-left mb-6">
+              <p className="font-ui text-xs text-stone-500 mb-2 uppercase tracking-wider">
+                Demo modu — doğrulama bağlantısı
+              </p>
+              <a
+                href={`/dogrula?token=${pendingVerification.verification_token}`}
+                className="text-sienna hover:text-amber font-ui text-sm break-all inline-flex items-start gap-2"
+              >
+                <ExternalLink size={16} className="mt-0.5 shrink-0" />
+                {pendingVerification.verification_url}
+              </a>
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link
-              to={`/dogrula?token=${pendingVerification.verification_token}`}
-              className="inline-flex items-center justify-center gap-2 bg-sienna text-white px-6 py-3 rounded-organic font-ui font-semibold shadow-card hover:bg-amber transition-all"
+            {pendingVerification.verification_token && (
+              <Link
+                to={`/dogrula?token=${pendingVerification.verification_token}`}
+                className="inline-flex items-center justify-center gap-2 bg-sienna text-white px-6 py-3 rounded-organic font-ui font-semibold shadow-card hover:bg-amber transition-all"
+              >
+                <CheckCircle size={18} /> Hesabımı doğrula
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await authService.resendVerification(pendingVerification.email);
+                  toast.success('Doğrulama e-postası yeniden gönderildi.');
+                } catch {
+                  toast.error('Yeniden gönderilemedi, biraz sonra deneyin.');
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 bg-white border border-stone-200 text-stone-700 px-6 py-3 rounded-organic font-ui font-semibold hover:border-amber transition-all"
             >
-              <CheckCircle size={18} /> Hesabımı doğrula
-            </Link>
+              <Mail size={18} /> Yeniden gönder
+            </button>
             <Link
               to="/giris"
               className="inline-flex items-center justify-center gap-2 bg-white border border-stone-200 text-stone-700 px-6 py-3 rounded-organic font-ui font-semibold hover:border-amber transition-all"
