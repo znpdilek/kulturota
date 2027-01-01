@@ -1,10 +1,9 @@
 // Ortak harita sabitleri — tüm harita sayfaları buradan beslenir.
-// Stil: CARTO Voyager (canlı, detaylı tema — kullanıcı tercihi).
+// CARTO Voyager artık API anahtarı istediği için standart OSM katmanı kullanılır.
 
-export const TILE_URL =
-  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+export const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // İl sınırı çizgisi görünümü — ROTA çizgisinden (kalın, kızıl-kahve, düz)
 // bilerek çok farklı: ince, turkuaz, yarı saydam. Sadece Keşfet'te çizilir;
