@@ -1,4 +1,3 @@
-import React from 'react';
 import { MapPin } from 'lucide-react';
 import { getCategoryConfig } from '../../constants/categories'; // Renk ve etiket ayarımızı çektik
 
@@ -14,7 +13,7 @@ const PlaceCard = ({ place }) => {
   // İngilizce kodu gönderip, Türkçe etiket ve rengi alıyoruz
   const categoryConfig = getCategoryConfig(rawCategory);
 
-  const city = place.sehir || place.il || place.city || 'Konum Belirtilmemiş';
+  const city = place.sehir || place.il || place.city || 'İzmir';
   
   return (
     <div className="bg-white p-3 rounded-card shadow-card hover:shadow-card-hover transition-all mb-4 border border-stone-100 cursor-pointer flex gap-4 group">

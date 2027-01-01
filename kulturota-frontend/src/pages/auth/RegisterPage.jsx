@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Mail, CheckCircle, ExternalLink } from 'lucide-react';
 import { authService } from '../../services/authService';
@@ -46,7 +46,6 @@ const ERROR_FIELD_MAP = {
 };
 
 const RegisterPage = () => {
-  const navigate = useNavigate();
   const [pendingVerification, setPendingVerification] = useState(null);
 
   const {
@@ -273,9 +272,9 @@ const RegisterPage = () => {
                 className="mt-1 w-4 h-4 text-sienna border-stone-300 rounded focus:ring-sienna"
               />
               <span className="font-ui text-ui-sm text-stone-600">
-                <a href="#" className="text-sienna underline">
+                <Link to="/kvkk" target="_blank" className="text-sienna underline">
                   KVKK Aydınlatma Metnini
-                </a>{' '}
+                </Link>{' '}
                 okudum ve onaylıyorum.
               </span>
             </label>

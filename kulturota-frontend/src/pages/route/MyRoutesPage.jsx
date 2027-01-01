@@ -1,4 +1,3 @@
-import React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Map, MapPin, Calendar, Loader2, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -108,7 +107,10 @@ const MyRoutesPage = () => {
                   
                   <div className="flex items-center gap-2 text-sm font-ui text-stone-600">
                     <Calendar size={16} className="text-stone-400" />
-                    <span>Oluşturulma: {new Date(route.created_at || Date.now()).toLocaleDateString('tr-TR')}</span>
+                    <span>
+                      Oluşturulma:{' '}
+                      {route.created_at ? new Date(route.created_at).toLocaleDateString('tr-TR') : '-'}
+                    </span>
                   </div>
                 </div>
               </div>

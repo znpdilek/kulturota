@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, CheckCircle, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,18 +9,13 @@ const VerifyEmailPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const login = useAuthStore((state) => state.login);
-  const [status, setStatus] = useState('verifying');
-  const [errorMessage, setErrorMessage] = useState('');
+  const token = searchParams.get('token');
+  const [status, setStatus] = useState(token ? 'verifying' : 'error');
+  const [errorMessage, setErrorMessage] = useState(token ? '' : 'Doğrulama bağlantısı eksik.');
   const triggered = useRef(false);
 
   useEffect(() => {
-    const token = searchParams.get('token');
-    if (!token) {
-      setStatus('error');
-      setErrorMessage('Doğrulama bağlantısı eksik.');
-      return;
-    }
-    if (triggered.current) return;
+    if (!token || triggered.current) return;
     triggered.current = true;
 
     (async () => {
@@ -45,7 +40,7 @@ const VerifyEmailPage = () => {
         toast.error(detail);
       }
     })();
-  }, [searchParams, login, navigate]);
+  }, [token, login, navigate]);
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-cream">

@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,6 +17,7 @@ import PublicRoutesPage from './pages/route/PublicRoutesPage';
 import FavoritesPage from './pages/explore/FavoritesPage';
 import PlaceDetailPage from './pages/explore/PlaceDetailPage';
 import HomePage from './pages/HomePage';
+import PrivacyPage from './pages/PrivacyPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -51,6 +51,7 @@ function App() {
                 <Route path="/giris" element={!isAuthenticated ? <LoginPage /> : <Navigate to="/" />} />
                 <Route path="/kayit" element={!isAuthenticated ? <RegisterPage /> : <Navigate to="/" />} />
                 <Route path="/dogrula" element={<VerifyEmailPage />} />
+                <Route path="/kvkk" element={<PrivacyPage />} />
 
                 <Route element={<AuthGuard />}>
                   <Route path="/rota-olustur" element={<RouteBuilderPage />} />
