@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useQuery } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { Search, MapPin, Plus, Trash2, Save, Loader2, GripVertical } from 'lucid
 import toast from 'react-hot-toast';
 import L from 'leaflet';
 
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { placeService } from '../../services/placeService';
 import { routeService } from '../../services/routeService';
 import { useRouteStore } from '../../store/routeStore';
@@ -41,26 +42,24 @@ const numberedIcon = (n) =>
 
 const RouteBuilderPage = () => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [routeName, setRouteName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [dragOverIndex, setDragOverIndex] = useState(null);
   const dragFromIndex = useRef(null);
 
-  const { routeStops, addStop, removeStop, moveStop, clearRoute } = useRouteStore();
+  const { routeStops, routeName, setRouteName, addStop, removeStop, moveStop, clearRoute } =
+    useRouteStore();
+  const debouncedQuery = useDebouncedValue(searchQuery.trim());
 
   const { data: response, isLoading } = useQuery({
-    queryKey: ['placeSearch', { q: searchQuery }],
-    queryFn: () => placeService.list({ q: searchQuery || undefined, limit: 100 }),
+    queryKey: ['placeSearch', { q: debouncedQuery }],
+    queryFn: () => placeService.list({ q: debouncedQuery || undefined, limit: 100 }),
   });
 
-  let safePlaces = [];
-  if (response?.data) {
-    safePlaces = Array.isArray(response.data)
-      ? response.data
-      : Array.isArray(response.data.items)
-      ? response.data.items
-      : [];
-  }
+  const safePlaces = useMemo(() => response?.data?.items ?? [], [response]);
+  const placesOutsideRoute = useMemo(
+    () => safePlaces.filter((place) => !routeStops.some((s) => s.id === place.id)),
+    [safePlaces, routeStops]
+  );
 
   const routeCoordinates = routeStops
     .map((stop) => extractLatLng(stop))
@@ -84,7 +83,6 @@ const RouteBuilderPage = () => {
       }
 
       toast.success('Harika! Rotanız başarıyla kaydedildi.');
-      setRouteName('');
       clearRoute();
     } catch (error) {
       console.error('Rota kaydetme hatası:', error.response?.data);
@@ -95,8 +93,8 @@ const RouteBuilderPage = () => {
   };
 
   return (
-    <div className="flex h-[calc(100vh-5rem)] bg-stone-100">
-      <div className="w-[400px] bg-cream border-r border-stone-200 flex flex-col z-20 shrink-0">
+    <div className="flex flex-col md:flex-row md:h-[calc(100vh-5rem)] bg-stone-100">
+      <div className="w-full md:w-[400px] bg-cream border-r border-stone-200 flex flex-col z-20 shrink-0">
         <div className="p-6 border-b border-stone-200 bg-sand/30 flex flex-col max-h-[50vh]">
           <div className="flex justify-between items-center mb-4 shrink-0">
             <h2 className="font-display text-2xl text-sienna">Yeni Rotam</h2>
@@ -200,7 +198,7 @@ const RouteBuilderPage = () => {
           )}
         </div>
 
-        <div className="p-6 flex flex-col flex-grow overflow-hidden">
+        <div className="p-6 flex flex-col flex-grow overflow-hidden max-h-[50vh] md:max-h-none">
           <div className="relative mb-4">
             <input
               type="text"
@@ -251,7 +249,7 @@ const RouteBuilderPage = () => {
         </div>
       </div>
 
-      <div className="flex-grow relative z-0">
+      <div className="h-[60vh] md:h-auto md:flex-grow relative z-0">
         <MapContainer
           center={IZMIR_CENTER}
           zoom={9}
@@ -266,9 +264,7 @@ const RouteBuilderPage = () => {
 
           {/* Arama sonuçları — Keşfet ile aynı kümeli görünüm */}
           <ClusteredPlaceMarkers
-            places={safePlaces.filter(
-              (place) => !routeStops.some((s) => s.id === place.id)
-            )}
+            places={placesOutsideRoute}
             onSelect={(place) => {
               addStop(place);
               toast.success(`${resolvePlaceName(place)} rotaya eklendi.`);

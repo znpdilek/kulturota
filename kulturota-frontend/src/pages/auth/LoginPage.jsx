@@ -14,8 +14,8 @@ const loginSchema = z.object({
 });
 
 const FIELD_ERROR_MAP = {
-  'auth.invalid_credentials': { field: 'identifier', message: 'Böyle bir kullanıcı bulunamadı. Bilgileri kontrol edin.' },
-  'auth.invalid_password': { field: 'password', message: 'Girdiğiniz şifre hatalı.' },
+  // Hangisinin yanlış olduğu bilerek söylenmez (hesap varlığı sızmasın)
+  'auth.invalid_credentials': { field: 'password', message: 'E-posta/kullanıcı adı veya şifre hatalı.' },
 };
 
 const LoginPage = () => {
@@ -72,7 +72,10 @@ const LoginPage = () => {
     if (!emailUnverified) return;
     setResending(true);
     try {
-      const response = await authService.resendVerification(emailUnverified);
+      const response = await authService.resendVerification(
+        emailUnverified,
+        getValues('password')
+      );
       const link = response.data?.verification_url;
       if (link) {
         toast.success('Yeni doğrulama bağlantısı oluşturuldu.');

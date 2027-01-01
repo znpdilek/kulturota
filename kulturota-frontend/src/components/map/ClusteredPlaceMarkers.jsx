@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet.markercluster';
@@ -64,7 +64,15 @@ const escapeHtml = (s) =>
 const ClusteredPlaceMarkers = ({ places, onSelect, actionLabel = 'Detayları gör →' }) => {
   const map = useMap();
 
+  // onSelect her render'da yeniden oluşabilir; ref sayesinde yalnızca mekan
+  // listesi değişince işaretler yeniden çizilir.
+  const onSelectRef = useRef(onSelect);
   useEffect(() => {
+    onSelectRef.current = onSelect;
+  }, [onSelect]);
+
+  useEffect(() => {
+    const markers = [];
     const group = L.markerClusterGroup({
       showCoverageOnHover: false,
       maxClusterRadius: 48,
@@ -96,18 +104,19 @@ const ClusteredPlaceMarkers = ({ places, onSelect, actionLabel = 'Detayları gö
           </button>
         </div>`;
       popupEl.querySelector('button')?.addEventListener('click', () => {
-        if (onSelect) onSelect(place);
+        onSelectRef.current?.(place);
         marker.closePopup();
       });
       marker.bindPopup(popupEl);
-      group.addLayer(marker);
+      markers.push(marker);
     });
 
+    group.addLayers(markers);
     map.addLayer(group);
     return () => {
       map.removeLayer(group);
     };
-  }, [map, places, onSelect, actionLabel]);
+  }, [map, places, actionLabel]);
 
   return null;
 };

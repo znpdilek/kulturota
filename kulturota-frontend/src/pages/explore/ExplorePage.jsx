@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { MapContainer, TileLayer, Polygon } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Search, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, List, Loader2, Map as MapIcon } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, Link } from 'react-router-dom';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { placeService } from '../../services/placeService';
 import PlaceCard from '../../components/place/PlaceCard';
 import ClusteredPlaceMarkers from '../../components/map/ClusteredPlaceMarkers';
@@ -40,6 +41,10 @@ const CATEGORIES = [
   { id: 'historic_site', label: 'Tarihi Alan' },
 ];
 
+// Listede bir seferde gösterilen kart sayısı (haritada hepsi görünür)
+const LIST_STEP = 50;
+const NO_PLACES = [];
+
 const ExplorePage = () => {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
@@ -48,49 +53,42 @@ const ExplorePage = () => {
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const [selectedCity, setSelectedCity] = useState(DEFAULT_CITY);
 
-  const { data: response, isLoading, isError } = useQuery({
+  const debouncedQuery = useDebouncedValue(searchQuery.trim());
+
+  // Filtre değişince liste baştan başlar
+  const filterKey = JSON.stringify([selectedCategory, isUnescoOnly, debouncedQuery, selectedCity]);
+  const [listState, setListState] = useState({ filterKey, count: LIST_STEP });
+  const visibleCount = listState.filterKey === filterKey ? listState.count : LIST_STEP;
+
+  const { data: places = NO_PLACES, isLoading, isError } = useQuery({
     queryKey: [
       'places',
-      { category: selectedCategory, unesco: isUnescoOnly, q: searchQuery, city: selectedCity },
+      { category: selectedCategory, unesco: isUnescoOnly, q: debouncedQuery, city: selectedCity },
     ],
     queryFn: () =>
-      placeService.list({
-        // "Tümü" filtresi: backend max limit (500) ile mekanları getir;
-        // her kategori değişiminde aynı limit kullanılır.
-        limit: 500,
+      placeService.listAll({
         bbox: IZMIR_BBOX_PARAM,
         category: selectedCategory === 'all' ? undefined : selectedCategory,
         unesco: isUnescoOnly ? true : undefined,
-        q: searchQuery || undefined,
+        q: debouncedQuery || undefined,
         city: selectedCity,
       }),
   });
 
-  let extractedPlaces = [];
-  if (response?.data) {
-    if (Array.isArray(response.data)) {
-      extractedPlaces = response.data;
-    } else if (Array.isArray(response.data.items)) {
-      extractedPlaces = response.data.items;
-    } else if (Array.isArray(response.data.data)) {
-      extractedPlaces = response.data.data;
-    }
-  }
-
-  const safePlaces = Array.isArray(extractedPlaces) ? extractedPlaces : [];
+  const visiblePlaces = places.slice(0, visibleCount);
 
   return (
     <div className="flex h-[calc(100vh-5rem)] relative overflow-hidden bg-stone-100">
       <div
-        className={`bg-cream border-r border-stone-200 flex flex-col shadow-map-control z-20 transition-all duration-300 ease-in-out shrink-0 w-[380px] ${
-          isPanelOpen ? 'ml-0' : '-ml-[380px]'
+        className={`bg-cream border-r border-stone-200 flex-col shadow-map-control z-20 transition-all duration-300 ease-in-out shrink-0 absolute inset-0 md:static md:flex md:w-[380px] ${
+          isPanelOpen ? 'flex md:ml-0' : 'hidden md:-ml-[380px]'
         }`}
       >
-        <div className="p-6 border-b border-stone-200">
+        <div className="p-4 md:p-6 border-b border-stone-200">
           <div className="flex items-baseline justify-between mb-2">
             <h2 className="font-display text-display-lg text-sienna">Keşfet</h2>
             <span className="font-ui text-xs text-stone-500">
-              {isLoading ? '...' : `${safePlaces.length} mekan`}
+              {isLoading ? '...' : `${places.length} mekan`}
             </span>
           </div>
 
@@ -146,7 +144,7 @@ const ExplorePage = () => {
           </label>
         </div>
 
-        <div className="flex-grow overflow-y-auto p-6 bg-stone-50/50">
+        <div className="flex-grow overflow-y-auto p-4 pb-20 md:p-6 bg-stone-50/50">
           {isLoading && (
             <div className="flex justify-center items-center h-full text-sienna">
               <Loader2 className="w-8 h-8 animate-spin" />
@@ -159,14 +157,14 @@ const ExplorePage = () => {
             </p>
           )}
 
-          {!isLoading && !isError && safePlaces.length === 0 && (
+          {!isLoading && !isError && places.length === 0 && (
             <p className="text-stone-500 font-ui text-sm text-center mt-4">
               Bu filtrelerle eşleşen mekan bulunamadı.
             </p>
           )}
 
           {!isLoading &&
-            safePlaces.map((place, index) => (
+            visiblePlaces.map((place, index) => (
               <Link
                 key={`card-wrapper-${place?.id || index}`}
                 to={`/mekanlar/${place.id}`}
@@ -175,16 +173,35 @@ const ExplorePage = () => {
                 <PlaceCard place={place || {}} />
               </Link>
             ))}
+
+          {places.length > visibleCount && (
+            <button
+              onClick={() => setListState({ filterKey, count: visibleCount + LIST_STEP })}
+              className="w-full py-2.5 bg-white border border-stone-200 rounded-card font-ui text-sm text-sienna hover:border-amber transition-all"
+            >
+              Daha fazla göster ({places.length - visibleCount})
+            </button>
+          )}
         </div>
       </div>
 
       <button
         onClick={() => setIsPanelOpen(!isPanelOpen)}
-        className={`absolute top-1/2 -translate-y-1/2 z-30 bg-white p-2 rounded-r-lg shadow-md border border-stone-200 border-l-0 text-stone-600 hover:text-sienna transition-all duration-300 ${
+        aria-label={isPanelOpen ? 'Paneli kapat' : 'Paneli aç'}
+        className={`hidden md:block absolute top-1/2 -translate-y-1/2 z-30 bg-white p-2 rounded-r-lg shadow-md border border-stone-200 border-l-0 text-stone-600 hover:text-sienna transition-all duration-300 ${
           isPanelOpen ? 'left-[380px]' : 'left-0'
         }`}
       >
         {isPanelOpen ? <ChevronLeft size={24} /> : <ChevronRight size={24} />}
+      </button>
+
+      {/* Mobil: liste ile harita arasında geçiş */}
+      <button
+        onClick={() => setIsPanelOpen(!isPanelOpen)}
+        className="md:hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-sienna text-white px-5 py-2.5 rounded-full shadow-lg font-ui text-sm font-semibold"
+      >
+        {isPanelOpen ? <MapIcon size={18} /> : <List size={18} />}
+        {isPanelOpen ? 'Haritayı göster' : 'Listeyi göster'}
       </button>
 
       <div className="flex-grow relative z-0 w-full h-full">
@@ -210,7 +227,7 @@ const ExplorePage = () => {
 
           {!isLoading && (
             <ClusteredPlaceMarkers
-              places={safePlaces}
+              places={places}
               onSelect={(place) => navigate(`/mekanlar/${place.id}`)}
             />
           )}

@@ -105,9 +105,9 @@ const RouteDetailPage = () => {
   }
 
   return (
-    <div className="flex h-[calc(100vh-5rem)] bg-stone-100">
+    <div className="flex flex-col md:flex-row md:h-[calc(100vh-5rem)] bg-stone-100">
       {/* Sol Panel */}
-      <div className="w-[400px] bg-cream border-r border-stone-200 flex flex-col shadow-map-control z-20 shrink-0">
+      <div className="w-full md:w-[400px] bg-cream border-r border-stone-200 flex flex-col shadow-map-control z-20 shrink-0">
         <div className="p-6 border-b border-stone-200 bg-sand/30">
           <Link
             to={isOwner ? '/rotalarim' : '/rotalar'}
@@ -247,7 +247,7 @@ const RouteDetailPage = () => {
       </div>
 
       {/* Harita */}
-      <div className="flex-grow relative z-0">
+      <div className="h-[60vh] md:h-auto md:flex-grow relative z-0">
         <MapContainer center={mapCenter} zoom={11} className="w-full h-full" zoomControl={false}>
           <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} />
 
