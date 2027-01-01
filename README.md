@@ -61,6 +61,16 @@ cp .env.example .env
 npm run dev                      # http://localhost:5173
 ```
 
+### Testler
+
+API testleri ayrı bir veritabanında çalışır; `TEST_POSTGRES_DB` verilmezse atlanır.
+
+```bash
+docker exec kulturrota-postgres createdb -U kulturrota -T kulturrota kulturrota_test
+TEST_POSTGRES_DB=kulturrota_test python -m pytest
+# PowerShell: $env:TEST_POSTGRES_DB = "kulturrota_test"; python -m pytest
+```
+
 ## Belgeler
 
 - [Backend notları](docs/BACKEND.md)
