@@ -12,13 +12,14 @@ from logging.config import fileConfig
 
 from alembic import context
 from geoalchemy2 import alembic_helpers  # PostGIS tipleri için yardımcılar
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 from app.core.config import settings
 from app.db.base import Base  # tüm modeller burada toplanır
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# configparser "%" işaretini özel sayar.
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -57,6 +58,12 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        # Docker bunları init betiğiyle kurar; yönetilen veritabanlarında
+        # (Supabase vb.) o betik çalışmaz.
+        for extension in ("postgis", "citext", "pgcrypto", "pg_trgm"):
+            connection.execute(text(f"CREATE EXTENSION IF NOT EXISTS {extension}"))
+        connection.commit()
+
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

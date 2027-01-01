@@ -6,8 +6,10 @@ PRD §17.2 — JWT için **RS256 (asimetrik)** zorunlu.
 Anahtar çifti ``secrets/jwt/`` altında PEM olarak tutulur. Dizin yoksa
 otomatik olarak oluşturulur ve **2048-bit RSA** anahtar çifti üretilir.
 
-Geliştirme ortamında bu yeterlidir; üretim ortamında anahtar dosyaları
-gizli yönetilen bir konuma (Vault / KMS / k8s Secret) bağlanmalıdır.
+Geliştirme ortamında bu yeterlidir. Render gibi diski kalıcı olmayan
+sunucularda her yayında yeni anahtar üretilir ve herkesin oturumu kapanır;
+orada ``JWT_PRIVATE_KEY`` ortam değişkeni verilmelidir. Public anahtar ondan
+türetilir.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,25 @@ def _generate_keypair() -> None:
     )
 
 
+def _load_from_settings() -> bool:
+    """``JWT_PRIVATE_KEY`` verildiyse anahtar çiftini ondan kur."""
+    if not settings.JWT_PRIVATE_KEY:
+        return False
+    # Tek satırlık ortam değişkenlerinde satır sonları "\\n" olarak yazılır.
+    pem = settings.JWT_PRIVATE_KEY.replace("\\n", "\n").strip() + "\n"
+    private_key = serialization.load_pem_private_key(pem.encode(), password=None)
+    _cache["private"] = pem
+    _cache["public"] = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+    return True
+
+
 def _ensure_keys() -> None:
     """Anahtarlar yoksa üret. Thread-safe."""
     if _PRIVATE_KEY_PATH.exists() and _PUBLIC_KEY_PATH.exists():
@@ -65,7 +88,7 @@ def _ensure_keys() -> None:
 
 def get_private_key() -> str:
     """JWT imzalamak için kullanılan PEM formatındaki private key."""
-    if "private" not in _cache:
+    if "private" not in _cache and not _load_from_settings():
         _ensure_keys()
         _cache["private"] = _PRIVATE_KEY_PATH.read_text(encoding="utf-8")
     return _cache["private"]
@@ -73,7 +96,7 @@ def get_private_key() -> str:
 
 def get_public_key() -> str:
     """JWT doğrulamak için kullanılan PEM formatındaki public key."""
-    if "public" not in _cache:
+    if "public" not in _cache and not _load_from_settings():
         _ensure_keys()
         _cache["public"] = _PUBLIC_KEY_PATH.read_text(encoding="utf-8")
     return _cache["public"]

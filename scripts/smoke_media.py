@@ -208,7 +208,7 @@ def main() -> int:
             "exif_had_gps": body["exif_had_gps"],
         }))
         assert body["license"] == "CC BY-NC 4.0"  # PRD §20.4
-        assert body["is_approved"] is False        # PRD F3 default
+        assert body["is_approved"] is True  # Moderasyon paneli yok: otomatik onay
         assert body["exif_had_gps"] is True, "EXIF GPS sinyali kaybolmamalı."
         photo_url = body["url"]
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from pydantic import Field, PostgresDsn, computed_field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -36,6 +37,9 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "kulturrota"
     POSTGRES_USER: str = "kulturrota"
     POSTGRES_PASSWORD: str = "kulturrota_dev"
+    # Ücretsiz veritabanı planları az bağlantıya izin verir; üretimde düşürülebilir.
+    POSTGRES_POOL_SIZE: int = 10
+    POSTGRES_MAX_OVERFLOW: int = 20
 
     # --- Redis (PRD 18) ------------------------------------------------------
     REDIS_HOST: str = "localhost"
@@ -94,6 +98,8 @@ class Settings(BaseSettings):
     # OAuth 2.0 + JWT (RS256 asimetrik). Access 15 dk, Refresh 30 gün rotating.
     # Anahtar çifti `app.core.keys` modülünde otomatik üretilir/okunur.
     JWT_ALGORITHM: Literal["RS256"] = "RS256"
+    # PEM özel anahtar. Boşsa ``secrets/jwt`` altındaki dosya kullanılır.
+    JWT_PRIVATE_KEY: str | None = Field(default=None, repr=False)
     JWT_ISSUER: str = "kulturrota.api"
     JWT_AUDIENCE: str = "kulturrota.clients"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
@@ -283,8 +289,8 @@ class Settings(BaseSettings):
         return str(
             PostgresDsn.build(
                 scheme="postgresql+psycopg2",
-                username=self.POSTGRES_USER,
-                password=self.POSTGRES_PASSWORD,
+                username=quote(self.POSTGRES_USER, safe=""),
+                password=quote(self.POSTGRES_PASSWORD, safe=""),
                 host=self.POSTGRES_HOST,
                 port=self.POSTGRES_PORT,
                 path=self.POSTGRES_DB,
@@ -298,8 +304,8 @@ class Settings(BaseSettings):
         return str(
             PostgresDsn.build(
                 scheme="postgresql+asyncpg",
-                username=self.POSTGRES_USER,
-                password=self.POSTGRES_PASSWORD,
+                username=quote(self.POSTGRES_USER, safe=""),
+                password=quote(self.POSTGRES_PASSWORD, safe=""),
                 host=self.POSTGRES_HOST,
                 port=self.POSTGRES_PORT,
                 path=self.POSTGRES_DB,
